@@ -91,9 +91,10 @@ function initialNavCollapsed() {
   return true;
 }
 
-function App() {
+function App({ onReset }: { onReset: () => void }) {
   const [locked, setLocked] = useState(false),
-    [loginToken, setLoginToken] = useState("");
+    [loginToken, setLoginToken] = useState(""),
+    [sessionRole, setSessionRole] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [collapsed, setCollapsed] = useState(initialNavCollapsed);
   const focusBinding = useRef<string | null>(null);
@@ -246,16 +247,11 @@ function App() {
       .session()
       .then((s) => {
         setLocked(s.required);
+        setSessionRole(s.role);
         if (!s.required) return window.boxFleet.snapshot().then(setSnapshot);
       })
       .catch((e) => setNotice(String(e)));
-    const unlock = window.boxFleet.onLocked(() => {
-      setSnapshot(null);
-      setDirectFailures({});
-      setRecordingIds([]);
-      setLocked(true);
-      setFocusId(null);
-    });
+    const unlock = window.boxFleet.onLocked(onReset);
     const off = window.boxFleet.onUpdate(setSnapshot);
     return () => {
       off();
@@ -941,7 +937,8 @@ function App() {
           className="button"
           onClick={async () => {
             try {
-              await window.boxFleet.login(loginToken);
+              const session = await window.boxFleet.login(loginToken);
+              setSessionRole(session.role);
               setLoginToken("");
               setSnapshot(await window.boxFleet.snapshot());
               setLocked(false);
@@ -2446,7 +2443,7 @@ function App() {
             className="button"
             onClick={async () => {
               await window.boxFleet.logout();
-              location.reload();
+              onReset();
             }}
           >
             ออกจากระบบ
@@ -2587,7 +2584,9 @@ function App() {
                 <option value={168}>7 วันล่าสุด</option>
                 <option value={336}>14 วันล่าสุด</option>
               </select>
-              <button className="button full" onClick={() => perform(
+              <button className="button full" disabled={snapshot?.settings.sharedMode && sessionRole !== "admin"}
+                title={snapshot?.settings.sharedMode && sessionRole !== "admin" ? "ต้องใช้สิทธิ์ admin เพื่อส่งออก log วินิจฉัย" : "ส่งออกเหตุการณ์ที่คัดข้อมูลอ่อนไหวแล้ว"}
+                onClick={() => perform(
                 () => window.boxFleet.exportDiagnosticLog(diagnosticHours),
                 "ส่งออก log วินิจฉัยแล้ว",
               )}>ส่งออก log วินิจฉัย</button>
@@ -3252,4 +3251,9 @@ function App() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<App />);
+function Root() {
+  const [sessionEpoch, setSessionEpoch] = useState(0);
+  return <App key={sessionEpoch} onReset={() => setSessionEpoch((value) => value + 1)} />;
+}
+
+createRoot(document.getElementById("root")!).render(<Root />);
