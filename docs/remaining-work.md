@@ -1,4 +1,21 @@
-# ข้อจำกัดที่ยังต้องทดสอบสำหรับ 0.3.1
+# งานที่ยังเปิดหลังเพิ่มฟีเจอร์ PhoneFarm ใน checkout 0.3.5
+
+สถานะด้านล่างอ้างซอร์ส 0.3.5 และ [ผล simulator ที่บันทึกไว้เมื่อ 2026-12-03](acceptance.md) ยังไม่ใช่การยืนยันกับฮาร์ดแวร์จริง ตารางฟีเจอร์และเกณฑ์ตรวจรับอยู่ใน [ตารางเทียบ PhoneFarm](phonefarm-parity.md)
+
+| งาน | สถานะปัจจุบัน | สิ่งที่ต้องตรวจ/ทำต่อ |
+| --- | --- | --- |
+| Android จริง | Unit 85 กรณีและ UI simulator 14 สถานการณ์ผ่าน | ทดสอบ app foreground, clear/uninstall/stop, ส่งไฟล์และ MediaStore บน Android หลายรุ่น โดยได้รับอนุญาตก่อนส่งคำสั่ง |
+| ไฟล์รายช่องหลายไฟล์ | เสร็จฝั่งซอฟต์แวร์: 1–10 ไฟล์ต่อช่อง, preview/hash และผลรายขั้น | ตรวจสายหลุด/โฟลเดอร์ใหญ่/MediaStore บนโทรศัพท์จริง; บาง Android อาจไม่อนุญาต `content query` จึงขึ้น unknown |
+| Split APK/Agent/STF export | base/split ผ่าน Android local/Agent พร้อม hash/ขนาด, STF ปิด capability | ตรวจแอปที่มี split และสิทธิ์อ่าน APK จริงข้าม Agent; STF ไม่มีเส้นทางอ่านไฟล์ APK ที่เชื่อถือได้ จึงยังไม่รองรับ |
+| ADB key บอร์ดไร้จอ | UI เลือก RSA key นอกรีโปและ restart server หลังตรวจคิวว่าง | ตรวจ ACL และ public key provisioning บนบอร์ดจริง; UI นี้ใช้กับโฮสต์ Desktop local ส่วน Agent ต้องตั้ง key ที่โฮสต์นั้น |
+| จอสด 60 fps และหน้าต่างแยก | มี probe เฟรมต้นทาง 55 fps, received FPS, จอแยกผ่าน Coordinator และ resource budget | วัด 60 fps, เฟรมค้าง, CPU/RAM และ soak บน Android/Agent จริง; STF ไม่มี proof 60 fps จึงไม่ประกาศ |
+| Clipboard และ notification | คัดลอก/วางผ่าน Android keyevent และเปิด/ปิดแผงแจ้งเตือนผ่าน `cmd statusbar` | ยังไม่มีการอ่าน/กำหนดเนื้อหา clipboard หรือรายการ notification; Android ไม่มี ADB CLI ที่เสถียรสำหรับข้อมูลนี้ และคีย์ลงนามของ prebuilt helper ไม่อยู่ใน checkout จึงยังไม่เปลี่ยน APK โดยไม่มีเส้นทางอัปเดตที่ยืนยันได้ |
+| รายละเอียด UI เทียบ PhoneFarm | มีหน้าต่างควบคุมแยก, ตัวอัด Macro และ text action | ยังไม่มีหน้าต่างลอยทับแอปอื่นหรือ dock, F2 จบการอัด และการอ่าน clipboard คอมเพื่อวางตรง; ต้องออกแบบและทดสอบ UI ก่อนเพิ่ม |
+| สคริปต์/คำสั่งขั้นสูง | DSL/API จำกัดที่ทดสอบ deadline ก่อนขั้นถัดไป, 20 ขั้น, 8 KiB, concurrency และสิทธิ์ | คำสั่งที่ส่งแล้วอาจจบหลัง deadline; ไม่มี arbitrary JavaScript/shell โดยตั้งใจ ถ้าต้องเพิ่มคำสั่ง ให้เพิ่ม schema/capability/ผลลัพธ์ใน Coordinator และ provider รายคำสั่ง |
+
+[ตารางเทียบฟีเจอร์](phonefarm-parity.md) · [ผลตรวจรอบนี้](acceptance.md)
+
+## บันทึกย้อนหลัง: ข้อจำกัดของรุ่น 0.3.1
 
 | งานที่ยังเปิด | ผลที่มีแล้ว | สิ่งที่ต้องใช้เพื่อยืนยัน |
 | --- | --- | --- |

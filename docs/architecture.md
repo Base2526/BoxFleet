@@ -1,4 +1,18 @@
-# โครงสร้าง Box Phone Desktop 0.3.1
+# โครงสร้าง Box Phone Desktop 0.3.5
+
+## เส้นทางฟีเจอร์ปัจจุบัน
+
+`src/main.tsx` ส่งคำขอผ่าน `electron/preload.cjs` เข้าสู่ `electron/main.cjs` แล้ว `backend/core.cjs` ตรวจบทบาท ตัวตนเครื่อง connection/transport และ session ก่อนส่งไป ADB, Agent หรือ STF หน้าต่างควบคุมแยกใช้ `electron/detached-preload.cjs` ที่มี API เพียงภาพ สถานะ และ input ตาม allowlist; main ผูกหน้าต่างกับ device ID, connection, transport, host, session และผู้ใช้ทุกคำขอ ไม่มี Node หรือ shell ใน renderer
+
+หน้าต่างแยกเป็น `BrowserWindow` ปกติ ไม่มี always-on-top หรือ dock คำสั่ง clipboard ที่มีเป็น Android copy/paste keyevent ไม่อ่าน clipboard ของคอม และ notification ที่มีเป็นการเปิด/ปิดแผง ไม่อ่านรายการหรือเนื้อหา (`backend/providers.cjs`, `backend/commands.cjs`)
+
+แผนไฟล์รายช่องใน `backend/slot-files.cjs` อ่านเฉพาะโฟลเดอร์ตามหมายเลขช่องในทะเบียน เก็บ token แผนในหน่วยความจำของ Coordinator 5 นาที Preview ไม่ส่ง path ไฟล์ให้ renderer งานใช้ journal รายขั้นเดียวกับ Macro และ `backend/transfer.cjs` ตรวจ SHA-256 อีกครั้งก่อน dispatch ทุกไฟล์ การเปลี่ยนช่องหรือ connection ปิดทางส่งก่อนออกคิว ผล unknown ไม่ถูกส่งซ้ำอัตโนมัติ Agent รับไฟล์พร้อม hash และส่งค่า `mediaScan` ไป provider; Android ตรวจ MediaStore หลัง broadcast หากยืนยันไม่ได้จะเป็น unknown
+
+การส่งออก APK ใช้ `pm path` และอ่านทุก base/split APK ภายใต้ขนาดจำกัดใน `backend/providers.cjs` ข้าม Agent ได้ผ่าน `/v1/action` ที่ผูก serial, transport และ connection `backend/apk-export.cjs` ตรวจชื่อ ขนาด และ hash ของทุกส่วนก่อนบันทึกเป็นโฟลเดอร์ใหม่พร้อม `manifest.json` STF/iOS/simulator ไม่มี capability นี้ คำสั่งล้าง/ถอนแอปยังต้องผ่าน preview และ dialog ใน Electron main
+
+`backend/media.cjs` นับเฟรมต้นทางจาก screenrecord/FFmpeg สำหรับการตรวจ 60 fps เมื่อผู้ใช้สั่งเอง หลักฐานผูก connection และหมดอายุใน 10 นาที UI แสดง FPS ที่รับจริง ค่าเป้าหมาย และเฟรมค้าง จอรวมลดจำนวนจอสดตามทรัพยากรที่อ่านได้; STF ไม่ประกาศ 60 fps `backend/adb-key.cjs` ตรวจ private key นอกรีโปและสิทธิ์ไฟล์ แล้วรีสตาร์ต ADB server เมื่อไม่มีงาน/จอ/การจอง กุญแจอยู่ใน environment ของ process เท่านั้นและการอนุญาตของเครื่องยังแยกจากการพบ key
+
+คลังคำสั่ง `backend/commands.cjs` และสคริปต์ `backend/script.cjs` เป็น allowlist ไม่มี JavaScript/shell ทั่วไป สคริปต์จำกัด 20 ขั้น ข้อความรวม 8 KiB รอรวม 120 วินาที และพร้อมกันไม่เกิน 4 เป้าหมาย `backend/core.cjs` ตั้ง deadline สูงสุด 180 วินาทีและไม่เริ่มขั้นถัดไปเมื่อเลยกำหนด คำสั่งที่ส่งแล้วอาจจบหลัง deadline และยังต้องเก็บผลตามจริง ทุกขั้นผ่าน Coordinator และตรวจสิทธิ์ใหม่ก่อนส่ง
 
 Coordinator ตรึง UUID, เส้นทาง, รุ่นการเชื่อมต่อ, รุ่นการจอง และคำสั่งที่ขยายตามเป้าหมายก่อนเริ่มคิว ใน `backend/journal.cjs` งานที่ลองต่อเชื่อมกับงานแม่และคัดลอกผลรายขั้น การบันทึกลิงก์งานและรายการเป้าหมายในการเขียนครั้งเดียวป้องกันการคลิกซ้อน
 

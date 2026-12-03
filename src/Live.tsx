@@ -27,7 +27,9 @@ export function Live({
     [issue, setIssue] = useState(""),
     [last, setLast] = useState(0);
   const [received, setReceived] = useState(0),
-    [sequenceNumber, setSequenceNumber] = useState(0);
+    [sequenceNumber, setSequenceNumber] = useState(0),
+    [actualFps, setActualFps] = useState(0);
+  const arrivals = useRef<number[]>([]);
   const firstArrival = useRef(0),
     openedAt = useRef(0);
   const canvas = useRef<HTMLCanvasElement>(null),
@@ -107,6 +109,8 @@ export function Live({
     setImage("");
     setIssue("");
     setLast(0);
+    setActualFps(0);
+    arrivals.current = [];
     firstArrival.current = 0;
     openedAt.current = Date.now();
 
@@ -124,6 +128,11 @@ export function Live({
         if (closed) return;
         setIssue(frame.networkDelayed ? "กำลังรอการเชื่อมต่อ Agent เดิม" : "");
         if (frame.image && frame.sequence > sequence) {
+          const at = Date.now();
+          arrivals.current = [...arrivals.current.filter((time) => at - time <= 5000), at];
+          const sample = arrivals.current;
+          setActualFps(sample.length > 1
+            ? Math.round((sample.length - 1) * 1000 / (at - sample[0])) : 0);
           firstArrival.current ||= Date.now();
           setReceived(Date.now());
           setImage(frame.image);
@@ -233,6 +242,7 @@ export function Live({
         ) : (
           frameImage
         ))}
+      {image && !fresh && <strong className="stale-frame" role="status">เฟรมค้าง · หยุดแตะจนกว่าจะมีภาพใหม่</strong>}
       <button className="button" disabled={!image} onClick={record}>
         {recording ? "หยุดบันทึก WebM" : "อัดจอสด WebM"}
       </button>
@@ -241,7 +251,8 @@ export function Live({
         {issue ||
           (last
             ? (!fresh ? "ไม่มีเฟรมใหม่เกิน 4 วินาที · " : "") +
-              new Date(last).toLocaleTimeString("th")
+              new Date(last).toLocaleTimeString("th") +
+              ` · ได้รับ ${fresh ? actualFps : 0} fps / เป้าหมาย ${settings.fps || 10} fps`
             : "กำลังรอเฟรมแรก")}
       </p>
     </div>

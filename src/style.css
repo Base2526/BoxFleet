@@ -42,6 +42,7 @@
 .card-actions { padding-top:6px; }
 .phone-card-foot span { overflow-wrap:anywhere; }
 .phone-card .live-view>button:not(.stream-open),.phone-card .live-view p { margin:3px 8px; font-size:11px; }
+.stale-frame{display:block;margin:4px 8px;padding:4px 7px;border-radius:5px;background:#7c2733;color:#fff;font-size:11px}
 .batch-panel:not([hidden]) { position:sticky; bottom:0; z-index:3; margin-top:12px; padding:7px 12px; box-shadow:0 -3px 10px #0002; }
 .batch-panel .button-row,.batch-panel .batch-keys { margin:0; }
 .batch-panel details>summary,.focus-controls details>summary { cursor:pointer; color:#75acfb; padding:5px 0; }

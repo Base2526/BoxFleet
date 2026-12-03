@@ -3,9 +3,17 @@ import type { Settings } from "./types";
 export function Preferences({
   settings: s,
   save,
+  adbKeyConfigured,
+  simulator,
+  authorization,
+  onKeyChanged,
 }: {
   settings: Settings;
   save: (v: Partial<Settings>) => void;
+  adbKeyConfigured?: boolean;
+  simulator?: boolean;
+  authorization?: { ready: number; unauthorized: number };
+  onKeyChanged?: () => void;
 }) {
   const [name, setName] = useState("");
   return (
@@ -180,6 +188,23 @@ export function Preferences({
         เลือกโฟลเดอร์บันทึก
       </button>{" "}
       {s.downloadDir}
+      <details>
+        <summary>บอร์ดไร้จอและ ADB key ที่ได้รับอนุญาต</summary>
+        <p>{simulator ? "โหมดจำลอง" : adbKeyConfigured ? "พบการตั้งค่า ADB key บนโฮสต์แล้ว ตรวจสถานะ authorization ของแต่ละเครื่องในทะเบียน" : "ยังไม่พบการตั้งค่า ADB key บนโฮสต์"}</p>
+        <p>สถานะเครื่อง: อนุญาตแล้ว {authorization?.ready || 0} · รออนุญาต {authorization?.unauthorized || 0}</p>
+        <button className="button" disabled={simulator} onClick={async () => {
+          try {
+            const result = await window.boxPhone.selectAdbKey();
+            if (result) onKeyChanged?.();
+          } catch (error) { window.alert(String(error)); }
+        }}>เลือก ADB key และรีสตาร์ต server</button>
+        <ol>
+          <li>นำ public key ไปอนุญาตบนบอร์ดด้วยช่องทางจัดการอุปกรณ์ที่ได้รับสิทธิ์ก่อน</li>
+          <li>เก็บ private key นอกรีโปในโปรไฟล์ผู้ใช้ หรือกำหนด ADB_VENDOR_KEYS ก่อนเปิดแอป</li>
+          <li>รีสตาร์ต ADB server แล้วรีเฟรชทะเบียน ต้องขึ้น “เชื่อมต่อแล้ว” ก่อนส่งคำสั่ง</li>
+        </ol>
+        <p>เลือก private key ที่เก็บนอกรีโป แอปตรวจรูปแบบ/สิทธิ์ ไม่บันทึก path หรือเนื้อหาลงข้อมูลสำรองและ diagnostics การพบ key ไม่เท่ากับการอนุญาตบนบอร์ด</p>
+      </details>
     </section>
   );
 }

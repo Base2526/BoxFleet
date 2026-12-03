@@ -6,6 +6,7 @@ const { DeviceAgent, Coordinator } = require("../backend/core.cjs");
 
 let coordinator, operatorServer, closeVideos;
 let window, desktopSession;
+const detachedWindows = new Map();
 const docsUrl = "https://github.com/Genymobile/scrcpy";
 
 function createWindow() {
@@ -47,16 +48,24 @@ const operatorOps = new Set([
   "action",
   "batch",
   "cancel-job",
+  "pause-job",
+  "resume-job",
   "retry-failed",
   "choose-file",
   "save-macro",
   "run-macro",
+  "save-script",
+  "run-script",
+  "save-command",
+  "delete-command",
   "set-device",
   "set-group",
   "capture-many",
   "start-recording",
   "stop-recording",
   "video-file",
+  "open-detached",
+  "probe-60",
 ]);
 function authorized() {
   return !coordinator.accounts || desktopSession?.expires > Date.now();
@@ -80,6 +89,7 @@ function bind(name, fn) {
         coordinator.accounts || [],
       );
       if (desktopSession) {
+        for (const entry of detachedWindows.values()) entry.win.close();
         desktopSession.revoked = true;
         await coordinator.endActor(desktopSession.id);
       }
@@ -88,6 +98,7 @@ function bind(name, fn) {
     }
     if (name === "logout") {
       const old = desktopSession;
+      for (const entry of detachedWindows.values()) entry.win.close();
       desktopSession = null;
       if (old) {
         old.revoked = true;
@@ -206,6 +217,69 @@ app.whenReady().then(() => {
       }, 100);
   });
   bind("media", (input) => coordinator.media(input));
+  bind("probe-60", ({ deviceId, connectionId }) => coordinator.probe60(deviceId, connectionId));
+  function detachedRequest(event, operation) {
+    const entry = detachedWindows.get(event.sender.id);
+    if (!entry || event.sender !== entry.win.webContents ||
+        event.senderFrame !== entry.win.webContents.mainFrame || !authorized())
+      throw Error("หน้าต่างควบคุมหรือ session ไม่ถูกต้อง");
+    return coordinator.access.context.run(desktopSession, () => {
+      const actor = coordinator.access.require("operator");
+      const current = coordinator.resolveDevice(entry.deviceId);
+      require("../backend/detached.cjs").checkBinding(entry, current, actor.id);
+      coordinator.access.check(entry.deviceId);
+      return operation(entry, current);
+    });
+  }
+  ipcMain.handle("box:detached-snapshot", (event) => detachedRequest(event, (entry, device) => ({
+    id: entry.deviceId, name: device.name || device.serial,
+    capabilities: device.capabilities || [],
+  })));
+  ipcMain.handle("box:detached-media", (event, input) => detachedRequest(event, async (entry) => {
+    if (input?.op === "open") {
+      const result = await coordinator.media({ op: "open", deviceId: entry.deviceId,
+        connectionId: entry.connectionId, boxSession: entry.boxSession, profile: input.profile });
+      entry.handles.add(result.handle);
+      return result;
+    }
+    if (!["read", "stop"].includes(input?.op) || !entry.handles.has(input.handle))
+      throw Error("จอสดของหน้าต่างไม่ถูกต้อง");
+    if (input.op === "stop") entry.handles.delete(input.handle);
+    return coordinator.media(input);
+  }));
+  ipcMain.handle("box:detached-action", (event, action) => detachedRequest(event, (entry, device) => {
+    require("../backend/detached.cjs").checkAction(action, device.capabilities);
+    return coordinator.action(entry.deviceId, action, { connectionId: entry.connectionId,
+      transportId: entry.transportId, boxSession: entry.boxSession });
+  }));
+  bind("open-detached", (deviceId) => {
+    const device = coordinator.resolveDevice(deviceId);
+    coordinator.access.check(deviceId);
+    const cap = device.source === "DeviceFarmer STF" ? "live" : "screenshot";
+    if (!device.capabilities?.includes(cap) || !device.capabilities.includes("tap"))
+      throw Error("Provider หรือ session นี้ไม่รองรับจอควบคุมแยก");
+    const existing = [...detachedWindows.values()].find((entry) => entry.deviceId === deviceId &&
+      entry.connectionId === device.connectionId && entry.actorId === coordinator.access.actor().id);
+    if (existing) { existing.win.focus(); return true; }
+    const win = new BrowserWindow({ width: 520, height: 920, minWidth: 320, minHeight: 500,
+      backgroundColor: "#0c1524", webPreferences: { preload: path.join(__dirname, "detached-preload.cjs"),
+        contextIsolation: true, nodeIntegration: false, sandbox: true } });
+    win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    win.webContents.on("will-navigate", (event) => event.preventDefault());
+    const entry = { win, deviceId, connectionId: device.connectionId,
+      transportId: device.transportId, boxSession: device.boxSession, hostId: device.hostId,
+      actorId: coordinator.access.actor().id, handles: new Set() };
+    const windowId = win.webContents.id;
+    detachedWindows.set(windowId, entry);
+    win.on("closed", () => {
+      detachedWindows.delete(windowId);
+      for (const handle of entry.handles)
+        coordinator.access.context.run({ id: entry.actorId, role: "admin", expires: Infinity },
+          () => coordinator.media({ op: "stop", handle }).catch(() => {}));
+    });
+    win.loadFile(path.join(__dirname, "detached.html"));
+    return true;
+  });
   bind("wireless", (input) => {
     if (input.hostId === "local" && provider.tools.adb === "simulator")
       throw Error("จับคู่ Wi-Fi ได้ในโหมดอุปกรณ์จริง");
@@ -245,8 +319,30 @@ app.whenReady().then(() => {
   bind("action", ({ deviceId, action, connectionId, boxSession }) =>
     coordinator.action(deviceId, action, { connectionId, boxSession }),
   );
+  bind("app-mutate", async ({ deviceId, type, package: pkg, connectionId }) => {
+    if (!["app-clear", "app-uninstall"].includes(type) ||
+        !/^[a-zA-Z][\w]*(\.[a-zA-Z][\w]*)+$/.test(pkg || ""))
+      throw Error("Package หรือคำสั่งไม่ถูกต้อง");
+    const device = coordinator.resolveDevice(deviceId);
+    if (device.connectionId !== connectionId) throw Error("การเชื่อมต่อเปลี่ยนแล้ว");
+    const preview = coordinator.preview({ deviceIds: [deviceId], action: { type, package: pkg } });
+    if (!preview[0]?.steps[0]?.supported)
+      throw Error(preview[0]?.steps[0]?.reason || "เครื่องไม่รองรับคำสั่ง");
+    const response = await dialog.showMessageBox(window, {
+      type: "warning",
+      buttons: ["ยกเลิก", "ยืนยันเป้าหมายและส่ง"],
+      defaultId: 0,
+      cancelId: 0,
+      message: type === "app-clear" ? "ล้างข้อมูลแอปบนเครื่องนี้?" : "ถอนติดตั้งแอปจากเครื่องนี้?",
+      detail: `เครื่อง: ${device.name || device.serial}\nID: ${device.id}\nPackage: ${pkg}`,
+    });
+    if (response.response !== 1) return false;
+    return coordinator.action(deviceId, { type, package: pkg }, { connectionId, trustedAppMutation: true });
+  });
   bind("batch", (input) => coordinator.batch(input));
   bind("cancel-job", (jobId) => coordinator.cancelJob(jobId));
+  bind("pause-job", (jobId) => coordinator.pauseJob(jobId));
+  bind("resume-job", (jobId) => coordinator.resumeJob(jobId));
   bind("retry-failed", (jobId) => coordinator.retryFailed(jobId));
   bind("set-device", (input) => coordinator.setDevice(input));
   bind("set-group", (input) => coordinator.setGroup(input));
@@ -274,8 +370,6 @@ app.whenReady().then(() => {
     fs.writeFileSync(result.filePath, Buffer.from(match[2], "base64"));
     return true;
   });
-  bind("open-mirror", (id) => coordinator.openMirror(id));
-  bind("stop-mirror", (id) => coordinator.stopMirror(id));
   bind("start-recording", async (id) => {
     const device = coordinator.devices().find((item) => item.id === id);
     if (!device) throw new Error("Device not found");
@@ -295,6 +389,10 @@ app.whenReady().then(() => {
   bind("stop-recording", (id) => coordinator.stopRecording(id));
   bind("save-macro", (input) => coordinator.saveMacro(input));
   bind("run-macro", (input) => coordinator.runMacro(input));
+  bind("save-script", (input) => coordinator.saveScript(input));
+  bind("run-script", (input) => coordinator.runScript(input));
+  bind("save-command", (input) => coordinator.saveCommand(input));
+  bind("delete-command", (id) => coordinator.deleteCommand(id));
   bind("delete-macro", (id) => coordinator.deleteMacro(id));
   bind("set-schedule", (input) => coordinator.setSchedule(input));
   bind("delete-schedule", (id) => coordinator.deleteSchedule(id));
@@ -302,11 +400,58 @@ app.whenReady().then(() => {
   bind("reauth-host", (input) => coordinator.reauthHost(input));
   bind("remove-host", (id) => coordinator.removeHost(id));
   bind("set-settings", (input) => coordinator.setSettings(input));
+  bind("select-adb-key", async () => {
+    coordinator.access.require("admin");
+    if (coordinator.agent.provider instanceof require("../backend/providers.cjs").SimProvider)
+      throw Error("โหมดจำลองไม่ใช้ ADB key");
+    coordinator.assertAdbRestartSafe();
+    const choice = await dialog.showOpenDialog(window, { properties: ["openFile"], title: "เลือก ADB private key ที่ได้รับอนุญาต" });
+    if (choice.canceled || !choice.filePaths[0]) return false;
+    const key = await require("../backend/adb-key.cjs").inspectKey(choice.filePaths[0]);
+    const decision = await dialog.showMessageBox(window, {
+      type: "warning", buttons: ["ยกเลิก", "เปลี่ยนกุญแจและรีสตาร์ต ADB"],
+      defaultId: 0, cancelId: 0,
+      message: "เปลี่ยน ADB key สำหรับโฮสต์นี้?",
+      detail: `ลายนิ้วมือ SHA-256: ${key.fingerprint}\nADB server จะรีสตาร์ต และเครื่องต้องอนุญาต public key นี้ไว้ก่อน`,
+    });
+    if (decision.response !== 1) return false;
+    if ((await require("../backend/adb-key.cjs").inspectKey(key.file)).fingerprint !== key.fingerprint)
+      throw Error("ADB key เปลี่ยนหลังตรวจ กรุณาเลือกใหม่");
+    coordinator.beginAdbRestart();
+    try {
+      await require("../backend/adb-key.cjs").activateKey(key.file);
+      await coordinator.refreshAfterAdbRestart();
+    } finally { coordinator.adbRestarting = false; }
+    return { fingerprint: key.fingerprint };
+  });
   bind("choose-file", async () => {
     const result = await dialog.showOpenDialog(window, {
       properties: ["openFile"],
     });
     return result.canceled ? null : result.filePaths[0];
+  });
+  bind("prepare-slot-files", async ({ deviceIds, mediaScan }) => {
+    coordinator.access.require("admin");
+    const result = await dialog.showOpenDialog(window, { properties: ["openDirectory"] });
+    if (result.canceled || !result.filePaths[0]) return null;
+    return coordinator.prepareSlotFiles(result.filePaths[0], deviceIds, mediaScan);
+  });
+  bind("run-slot-files", (token) => coordinator.runSlotFiles(token));
+  bind("export-app", async ({ deviceId, package: pkg, connectionId }) => {
+    const device = coordinator.resolveDevice(deviceId);
+    const name = String(pkg || "").replace(/[^a-zA-Z0-9_.-]/g, "").slice(0, 100);
+    if (!name) throw Error("ระบุ Package");
+    const preview = coordinator.preview({ deviceIds: [deviceId], action: { type: "app-export-bundle", package: pkg } });
+    if (!preview[0]?.steps[0]?.supported)
+      throw Error(preview[0]?.steps[0]?.reason || "เครื่องไม่รองรับการส่งออก APK");
+    if (device.connectionId !== connectionId) throw Error("การเชื่อมต่อเปลี่ยนแล้ว");
+    const result = await dialog.showOpenDialog(window, {
+      defaultPath: store.data.settings.downloadDir || undefined,
+      properties: ["openDirectory"],
+      title: `เลือกโฟลเดอร์รับ base และ split APK ของ ${name}`,
+    });
+    if (result.canceled || !result.filePaths[0]) return false;
+    return coordinator.exportAppBundle(device.id, pkg, result.filePaths[0], connectionId);
   });
   bind("export-data", async () => {
     const result = await dialog.showSaveDialog(window, {

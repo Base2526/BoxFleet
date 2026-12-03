@@ -2,12 +2,49 @@ const { spawn } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
 const fs = require("node:fs");
 const { adbPath, SimProvider } = require("./providers.cjs");
+function videoFilter(fps, size, probe = false) {
+  return (probe || fps === 60 ? "" : `fps=${fps},`) + `scale=${size}:-2`;
+}
 class MediaSessions {
   constructor(agent) {
     this.agent = agent;
     this.sessions = new Map();
+    this.proven60 = new Map();
   }
-  open(serial, profile = {}, connection, transport) {
+  supports60(device) {
+    const proof = this.proven60.get(device.serial);
+    return !!proof && proof.connection === device.connectionId &&
+      proof.transport === device.transportId && proof.until > Date.now();
+  }
+  async probe60(serial, connection, transport) {
+    if (this.agent.provider instanceof SimProvider) throw Error("60 fps ต้องพิสูจน์บน Android จริง");
+    const device = this.agent.devices.find((item) => item.serial === serial);
+    if (!device || device.state !== "device" || device.connectionId !== connection ||
+        device.transportId !== transport) throw Error("การเชื่อมต่อเปลี่ยนก่อนตรวจ 60 fps");
+    const session = this.open(serial, { fps: 60, width: 360, mbps: 2, probe: true }, connection, transport, true);
+    try {
+      const start = Date.now();
+      let stream = this.sessions.get(session.id);
+      while (stream && !stream.sequence && !stream.error && Date.now() - start < 5000) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        stream = this.sessions.get(session.id);
+      }
+      if (!stream || stream.error || !stream.sequence) throw Error(stream?.error || "ไม่พบเฟรมต้นทาง");
+      const first = stream.sequence;
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      const current = this.agent.devices.find((item) => item.serial === serial);
+      if (current?.connectionId !== connection || current.transportId !== transport || current.state !== "device")
+        throw Error("การเชื่อมต่อเปลี่ยนระหว่างตรวจ 60 fps");
+      const frames = stream.sequence - first;
+      const measuredFps = Math.round(frames / 2);
+      if (frames >= 110)
+        this.proven60.set(serial, { connection, transport, until: Date.now() + 600000 });
+      else this.proven60.delete(serial);
+      return { supported: frames >= 110, measuredFps,
+        reason: frames >= 110 ? "รับเฟรมต้นทางถึง 55 fps" : "เฟรมต้นทางต่ำกว่า 55 fps" };
+    } finally { this.stop(session.id); }
+  }
+  open(serial, profile = {}, connection, transport, internalProbe = false) {
     const device = this.agent.devices.find(
       (d) => d.serial === serial && d.state === "device",
     );
@@ -23,7 +60,10 @@ class MediaSessions {
     )
       throw Error("การเชื่อมต่อเปลี่ยน กรุณาเปิดจออีกครั้ง");
     if (this.sessions.size >= 4) throw Error("จอสดของโฮสต์นี้เต็ม (4 จอ)");
-    const fps = [5, 10, 20].includes(profile.fps) ? profile.fps : 10;
+    if (profile.probe && !internalProbe) throw Error("ต้องใช้ขั้นตอนตรวจ 60 fps");
+    if (profile.fps === 60 && !profile.probe && !this.supports60(device))
+      throw Error("ยังไม่พิสูจน์ว่าเครื่องนี้ส่งเฟรมถึง 60 fps");
+    const fps = [5, 10, 20, 60].includes(profile.fps) ? profile.fps : 10;
     const rate = [1, 2, 4, 8].includes(profile.mbps) ? profile.mbps : 2;
     const size = [360, 540, 720].includes(profile.width) ? profile.width : 540;
     const id = randomUUID();
@@ -32,7 +72,7 @@ class MediaSessions {
       serial,
       transport: device.transportId,
       connection: device.connectionId,
-      profile: { fps, rate, size },
+      profile: { fps, rate, size, probe: internalProbe && profile.probe === true },
       sequence: 0,
       time: null,
       frame: null,
@@ -122,7 +162,7 @@ class MediaSessions {
         "-i",
         "pipe:0",
         "-vf",
-        "fps=" + fps + ",scale=" + size + ":-2",
+        videoFilter(fps, size, s.profile.probe),
         "-c:v",
         "mjpeg",
         "-f",
@@ -213,4 +253,4 @@ class MediaSessions {
     for (const id of this.sessions.keys()) this.stop(id);
   }
 }
-module.exports = { MediaSessions };
+module.exports = { MediaSessions, videoFilter };

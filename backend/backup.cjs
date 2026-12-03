@@ -17,6 +17,7 @@ const device = z.object({
   platform: z.string().optional(),
   usbPath: z.string().nullish(),
   location: z.string().optional(),
+  slot: z.number().int().min(1).max(200).nullish(),
   note: z.string().optional(),
   groupId: str.nullish(),
   tags: z.array(str).optional(),
@@ -128,12 +129,15 @@ const backup = z.object({
         steps: z.array(action),
         version: z.number().int().positive(),
         retryCount: z.number().int().min(0).max(3).optional(),
+        kind: z.enum(["script"]).optional(),
+        speed: z.number().min(0.25).max(4).optional(),
         history: z
           .array(z.object({ version: z.number(), steps: z.array(action) }))
           .optional(),
       }),
     )
     .default([]),
+  commands: z.array(row.extend({ name: str, actor: str.optional(), action })).default([]),
   schedules: z
     .array(
       row.extend({
@@ -180,12 +184,23 @@ function validateBackup(input) {
     "identities",
     "hosts",
     "macros",
+    "commands",
     "groups",
     "schedules",
   ]) {
     const ids = r.data[table].map((row) => row.id);
     if (new Set(ids).size !== ids.length) throw Error("รหัสซ้ำใน " + table);
   }
+  const slots = Object.values(r.data.devices).map((d) => d.slot).filter((n) => n != null);
+  if (new Set(slots).size !== slots.length) throw Error("หมายเลขช่องซ้ำในทะเบียน");
+  for (const command of r.data.commands)
+    require("./commands.cjs").validateCommand(command.action);
+  for (const macro of r.data.macros)
+    if (macro.kind === "script") {
+      if ((macro.speed ?? 1) !== 1 || (macro.retryCount ?? 0) !== 0)
+        throw Error("สคริปต์ในไฟล์สำรองเกินขอบเขต");
+      require("./script.cjs").compileScript(macro.steps);
+    }
   return r.data;
 }
 module.exports = { validateBackup, settingsSchema: backup.shape.settings };

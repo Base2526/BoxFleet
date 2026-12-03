@@ -332,6 +332,50 @@ test("imported legacy profile retains UUID, can record new commands and restores
   }
 });
 
+test("numbered slots stay bound to registry identity and reject duplicates", async () => {
+  const { coordinator: c, agent, store, cleanup } = setup(2);
+  try {
+    await c.refresh();
+    const [a, b] = c.devices();
+    c.setDevice({ id: a.id, slot: 7 });
+    assert.equal(c.devices().find((d) => d.id === a.id).slot, 7);
+    assert.throws(() => c.setDevice({ id: b.id, slot: 7 }), /ช่องนี้/);
+    assert.throws(() => c.setDevice({ id: b.id, slot: 201 }), /1–200/);
+    const list = await agent.provider.list();
+    agent.provider.list = async () => [list[1], list[0]];
+    await c.refresh();
+    assert.equal(c.devices().find((d) => d.id === a.id).slot, 7);
+    const copy = store.export();
+    copy.devices[b.id].slot = 7;
+    assert.throws(() => store.import(copy), /ช่องซ้ำ/);
+  } finally {
+    cleanup();
+  }
+});
+
+test("app inspection and destructive app actions use the current device and role", async () => {
+  const { coordinator: c, agent, cleanup } = setup(2);
+  try {
+    await c.refresh();
+    const d = c.devices()[0];
+    assert.match(await c.action(d.id, { type: "app-list" }), /com.example.simulated/);
+    assert.equal(await c.action(d.id, { type: "app-foreground" }), "com.example.simulated");
+    await assert.rejects(c.action(d.id, { type: "app-export", package: "com.example.simulated", file: "C:\\tmp\\x.apk" }), /หน้าต่างบันทึก/);
+    await assert.rejects(c.action(d.id, { type: "app-clear", package: "com.example.simulated" }), /หน้าต่างยืนยัน/);
+    const operator = { id: "tester", role: "operator", expires: Date.now() + 60000 };
+    await c.access.context.run(operator, async () => {
+      assert.equal(c.preview({ deviceIds: [d.id], action: { type: "app-clear", package: "com.example.simulated" } })[0].steps[0].supported, false);
+      await assert.rejects(c.action(d.id, { type: "app-clear", package: "com.example.simulated" }, { trustedAppMutation: true }), /สิทธิ์/);
+      assert.equal(await c.action(d.id, { type: "app-stop", package: "com.example.simulated" }), "Simulated success");
+    });
+    const old = d.connectionId;
+    const list = await agent.provider.list();
+    agent.provider.list = async () => [{ ...list[0], transportId: "changed" }, list[1]];
+    await c.refresh();
+    await assert.rejects(c.action(d.id, { type: "app-uninstall", package: "com.example.simulated" }, { connectionId: old, trustedAppMutation: true }), /ปลายทางเปลี่ยน/);
+  } finally { cleanup(); }
+});
+
 test("changed serial at same port is quarantined until reconciled by administrator", async () => {
   const { coordinator: c, agent, cleanup } = setup(2);
   try {

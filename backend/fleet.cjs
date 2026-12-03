@@ -18,6 +18,16 @@ const androidCapabilities = [
   "push",
   "helper-status",
   "helper-remove",
+  "app-list",
+  "app-foreground",
+  "app-stop",
+  "app-clear",
+  "app-uninstall",
+  "app-export-bundle",
+  "clipboard-copy",
+  "clipboard-paste",
+  "notifications-open",
+  "notifications-close",
   "element",
 ];
 class FleetProvider {

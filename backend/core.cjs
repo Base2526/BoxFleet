@@ -15,6 +15,17 @@ const validActionTypes = new Set([
   "swipe",
   "text",
   "launch",
+  "app-list",
+  "app-foreground",
+  "app-stop",
+  "app-clear",
+  "app-uninstall",
+  "app-export",
+  "app-export-bundle",
+  "clipboard-copy",
+  "clipboard-paste",
+  "notifications-open",
+  "notifications-close",
   "install",
   "push",
   "helper-status",
@@ -36,6 +47,23 @@ function safeString(value, max = 120) {
   if (typeof value !== "string" || !value.trim() || value.length > max)
     throw new Error(`Expected a nonempty string of at most ${max} characters`);
   return value.trim();
+}
+function validateVariables(variables, deviceIds) {
+  if (!variables || typeof variables !== "object" || Array.isArray(variables))
+    throw Error("ข้อมูลรายเครื่องไม่ถูกต้อง");
+  const selected = new Set(deviceIds);
+  if (Object.keys(variables).length > selected.size)
+    throw Error("ข้อมูลรายเครื่องเกินจำนวนที่เลือก");
+  for (const [deviceId, row] of Object.entries(variables)) {
+    if (!selected.has(deviceId) || !row || typeof row !== "object" || Array.isArray(row))
+      throw Error("ข้อมูลรายเครื่องไม่ตรงกับเครื่องที่เลือก");
+    if (Object.keys(row).length > 50) throw Error("ข้อมูลรายเครื่องมีคอลัมน์มากเกินไป");
+    for (const [key, value] of Object.entries(row))
+      if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(key) ||
+          ["serial", "name", "location", "model", "platform", "__proto__", "constructor"].includes(key) ||
+          typeof value !== "string" || value.length > 2000)
+        throw Error("คอลัมน์หรือค่ารายเครื่องไม่ถูกต้อง");
+  }
 }
 function id() {
   return crypto.randomUUID();
@@ -184,6 +212,8 @@ class DeviceAgent extends EventEmitter {
   ) {
     if (!action || !validActionTypes.has(action.type))
       throw new Error("Unsupported action");
+    if (action.type === "app-export-bundle" && this.provider instanceof SimProvider)
+      throw Error("ส่งออก APK ใช้กับ Android จริงเท่านั้น");
     const item = this.devices.find((device) => device.serial === serial);
     if (!item || item.state !== "device")
       throw new Error(`Device ${serial} is not ready`);
@@ -289,6 +319,10 @@ class Coordinator extends EventEmitter {
     this.hostMetrics = new Map();
     this.lastDeviceStates = new Map();
     this.jobCancels = new Set();
+    this.jobPauses = new Map();
+    this.slotPlans = new Map();
+    this.adbRestarting = false;
+    this.exportInFlight = false;
     this.runningSchedules = new Set();
     require("./store.cjs").recoverRegistryAndJobs(this.store.data);
     this.store.save();
@@ -313,7 +347,30 @@ class Coordinator extends EventEmitter {
     clearInterval(this.pollTimer);
     clearInterval(this.scheduleTimer);
     this.agent.close();
+    this.slotPlans.clear();
     this.resetStf();
+  }
+  assertAdbRestartSafe() {
+    this.access.require("admin");
+    const mirror = this.agent.provider.android?.mirrors || this.agent.provider.mirrors;
+    if (this.exportInFlight || this.store.data.jobs.some((job) => job.state === "running") ||
+        this.access.active.size || this.access.waiters.size || this.agent.queues.size ||
+        [...this.access.leases.values()].some((lease) => lease.until > Date.now()) ||
+        this.mediaRoutes.size || this.agent.media.sessions.size ||
+        mirror?.size)
+      throw Error("หยุดงาน จอสด หน้าต่างควบคุม และคืนเครื่องที่จองก่อนเปลี่ยน ADB key");
+  }
+  beginAdbRestart() {
+    if (this.adbRestarting) throw Error("กำลังเปลี่ยน ADB key");
+    this.assertAdbRestartSafe();
+    this.adbRestarting = true;
+  }
+  async refreshAfterAdbRestart() {
+    this.assertAdbRestartSafe();
+    for (const device of this.agent.devices) this.access.invalidate(device.id);
+    this.agent.devices = [];
+    this.slotPlans.clear();
+    return this.refresh();
   }
   async endActor(actor) {
     const releases = [];
@@ -419,6 +476,8 @@ class Coordinator extends EventEmitter {
         }
       }
       const localLease = this.access.leases.get(d.id);
+      if (d.hostId === this.agent.hostId && this.agent.media.supports60(d))
+        d.capabilities = [...new Set([...(d.capabilities || []), "fps-60"])];
       if (localLease?.until > Date.now()) {
         d.boxOwner = localLease.actor;
         d.reservedByOther =
@@ -431,7 +490,7 @@ class Coordinator extends EventEmitter {
           this.stf.get(d.hostId)?.caps(d, actor?.id || "desktop") || [];
         if (actor && actor.role !== "admin")
           d.capabilities = d.capabilities.filter(
-            (c) => !["install", "push", "helper-remove"].includes(c),
+            (c) => !["install", "push", "helper-remove", "app-clear", "app-uninstall", "app-export", "app-export-bundle"].includes(c),
           );
         d.boxSession = this.stf
           .get(d.hostId)
@@ -449,7 +508,7 @@ class Coordinator extends EventEmitter {
         d.capabilities = caps.filter((c) =>
           actor.role === "viewer"
             ? ["detail", "live", "screenshot"].includes(c)
-            : !["install", "push", "helper-remove"].includes(c),
+            : !["install", "push", "helper-remove", "app-clear", "app-uninstall", "app-export", "app-export-bundle"].includes(c),
         );
       }
     }
@@ -523,6 +582,7 @@ class Coordinator extends EventEmitter {
       })),
       groups: this.store.data.groups,
       macros: this.store.data.macros,
+      commands: this.store.data.commands || [],
       schedules: this.store.data.schedules,
       jobs: this.store.data.jobs.slice(-50).reverse(),
       audit: (this.store.data.audit || []).slice(-100).reverse(),
@@ -940,7 +1000,7 @@ class Coordinator extends EventEmitter {
     this.persistDevices();
     this.emit("update");
   }
-  setDevice({ id: key, name, groupId, tags, location, note }) {
+  setDevice({ id: key, name, groupId, tags, location, note, slot }) {
     const item = this.devices().find((device) => device.id === key);
     if (!item) throw new Error("Device not found");
     const current = this.store.data.devices[key] || {
@@ -955,6 +1015,14 @@ class Coordinator extends EventEmitter {
         : [];
     if (location !== undefined)
       current.location = String(location).slice(0, 100);
+    if (slot !== undefined) {
+      if (slot !== null && (!Number.isInteger(slot) || slot < 1 || slot > 200))
+        throw Error("หมายเลขช่องต้องเป็น 1–200");
+      if (slot !== null && Object.entries(this.store.data.devices).some(
+        ([id, device]) => id !== key && device.slot === slot,
+      )) throw Error("หมายเลขช่องนี้ถูกใช้งานแล้ว");
+      current.slot = slot;
+    }
     if (note !== undefined) current.note = String(note).slice(0, 500);
     this.store.data.devices[key] = current;
     this.store.save();
@@ -989,16 +1057,65 @@ class Coordinator extends EventEmitter {
       );
     return item;
   }
-  preview({ deviceIds, macroId, action, values = {} }) {
+  async prepareSlotFiles(root, deviceIds, mediaScan = false) {
+    const actor = this.access.require("admin");
+    if (!Array.isArray(deviceIds) || !deviceIds.length || deviceIds.length > 200 ||
+        new Set(deviceIds).size !== deviceIds.length ||
+        deviceIds.some((key) => typeof key !== "string"))
+      throw Error("เลือก 1–200 เครื่องโดยไม่ซ้ำ");
+    const registry = new Map(this.devices().map((device) => [device.id, device]));
+    const targets = await require("./slot-files.cjs").inspect(
+      root, deviceIds.map((key) => registry.get(key) || { id: key }), mediaScan === true,
+    );
+    for (const target of targets)
+      if (target.ready) {
+        try { this.access.check(target.deviceId); }
+        catch (error) { target.ready = false; target.reason = error.message; }
+      }
+    const token = id();
+    this.slotPlans.set(token, { actor: actor.id, until: Date.now() + 300000,
+      mediaScan: mediaScan === true, targets });
+    for (const [key, value] of this.slotPlans)
+      if (value.until <= Date.now()) this.slotPlans.delete(key);
+    return { token, targets: targets.map(({ files, ...target }) => ({ ...target,
+      files: files.map(({ file, ...info }) => info),
+    })) };
+  }
+  async runSlotFiles(token) {
+    const actor = this.access.require("admin");
+    const plan = this.slotPlans.get(token);
+    this.slotPlans.delete(token);
+    if (!plan || plan.actor !== actor.id || plan.until <= Date.now())
+      throw Error("แผนไฟล์หมดอายุ เลือกโฟลเดอร์ใหม่");
+    if (plan.targets.some((target) => !target.ready || !target.files.length))
+      throw Error("มีเครื่องหรือไฟล์ไม่พร้อม ตรวจ preview แล้วเลือกใหม่");
+    const registry = new Map(this.devices().map((device) => [device.id, device]));
+    for (const target of plan.targets) {
+      const current = registry.get(target.deviceId);
+      if (!current || current.slot !== target.slot ||
+          current.connectionId !== target.connectionId ||
+          current.transportId !== target.transportId ||
+          current.boxSession !== target.boxSession ||
+          current.hostId !== target.hostId ||
+          current.state !== "device" || current.identityPending ||
+          current.capabilities && !current.capabilities.includes("push"))
+        throw Error("ช่องหรือการเชื่อมต่อเปลี่ยน เลือกโฟลเดอร์ใหม่");
+      this.access.check(target.deviceId);
+    }
+    return this.runMacro({ deviceIds: plan.targets.map((target) => target.deviceId) },
+      undefined, false, plan);
+  }
+  preview({ deviceIds, macroId, action, values = {}, variables = {}, planSeed = "" }) {
     if (
       !Array.isArray(deviceIds) ||
       !deviceIds.length ||
       deviceIds.length > 200
     )
       throw Error("เลือก 1–200 เครื่อง");
-    const steps = macroId
-      ? this.store.data.macros.find((m) => m.id === macroId)?.steps
-      : [action];
+    const macro = macroId
+      ? this.store.data.macros.find((m) => m.id === macroId)
+      : null;
+    const steps = macroId ? macro?.steps : [action];
     if (
       !steps ||
       !steps.every(
@@ -1006,10 +1123,12 @@ class Coordinator extends EventEmitter {
           s &&
           (validActionTypes.has(s.type) ||
             s.type === "wait" ||
-            s.type === "if"),
+            s.type === "if" ||
+            s.type === "loop"),
       )
     )
       throw Error("ตรวจขั้นตอน Macro");
+    validateVariables(variables, deviceIds);
     const registry = new Map(this.devices().map((d) => [d.id, d]));
     const role = this.access.actor().role;
     return [...new Set(deviceIds)].map((id) => {
@@ -1035,11 +1154,17 @@ class Coordinator extends EventEmitter {
             .join(" / ") || "ว่าง",
         ].join(" · "),
         steps: require("./targets.cjs")
-          .expand(steps, d || {})
+          .expand(action?.files ? [{ type: "push", file: action.files[id], mediaScan: action.mediaScan }] : steps, d || {}, variables[id] || {}, {
+            speed: macro?.speed || 1,
+            planSeed,
+          })
           .map((s) => {
             const reason =
               d?.state !== "device"
                 ? "เครื่องออฟไลน์"
+                : action?.files && (typeof action.files[id] !== "string" || action.slotBindings?.[id] !== d.slot ||
+                  action.connectionBindings?.[id] !== d.connectionId)
+                  ? "ช่องหรือการเชื่อมต่อเปลี่ยน"
                 : d.identityPending
                   ? "รอยืนยันเส้นทาง"
                   : d.reservedByOther
@@ -1047,8 +1172,10 @@ class Coordinator extends EventEmitter {
                     : role === "viewer"
                       ? "สิทธิ์ดูอย่างเดียว"
                       : role !== "admin" &&
-                          ["install", "push", "helper-remove"].includes(s.type)
+                          ["install", "push", "helper-remove", "app-clear", "app-uninstall", "app-export", "app-export-bundle"].includes(s.type)
                         ? "ต้องเป็นผู้ดูแล"
+                        : s.type === "app-export"
+                          ? "ใช้ปุ่มส่งออก APK ในหน้ารายละเอียด"
                         : s.type !== "wait" &&
                             d.capabilities &&
                             !d.capabilities.includes(s.type)
@@ -1056,6 +1183,7 @@ class Coordinator extends EventEmitter {
                           : "";
             return {
               ...s,
+              ...(macro?.kind === "script" && s.type !== "wait" ? { timeoutMs: 15000 } : {}),
               ...(!macroId && s.type === "text" && Object.hasOwn(values, id)
                 ? { text: String(values[id]) }
                 : {}),
@@ -1066,12 +1194,46 @@ class Coordinator extends EventEmitter {
       };
     });
   }
+  async exportApp(key, pkg, file, connectionId) {
+    this.access.require("admin");
+    if (this.agent.provider instanceof SimProvider) throw Error("ส่งออก APK ใช้กับ Android จริงเท่านั้น");
+    const device = this.resolveDevice(key);
+    if (device.hostId !== this.agent.hostId || device.source === "DeviceFarmer STF" || device.platform?.startsWith("iOS"))
+      throw Error("ส่งออก APK ได้เฉพาะ Android ที่ต่อกับเครื่องนี้");
+    if (typeof file !== "string" || !require("node:path").isAbsolute(file) ||
+        require("node:path").extname(file).toLowerCase() !== ".apk")
+      throw Error("เลือกไฟล์ปลายทาง .apk");
+    return this.action(key, { type: "app-export", package: pkg, file }, { connectionId, trustedExport: true });
+  }
+  async exportAppBundle(key, pkg, directory, connectionId) {
+    this.access.require("admin");
+    const bundle = require("./apk-export.cjs");
+    if (!bundle.packageName.test(pkg || "")) throw Error("Package ไม่ถูกต้อง");
+    const device = this.resolveDevice(key);
+    if (device.source === "DeviceFarmer STF" || device.platform?.startsWith("iOS") ||
+        device.capabilities && !device.capabilities.includes("app-export-bundle"))
+      throw Error("Provider หรือ session นี้ไม่รองรับการส่งออก APK");
+    if (device.hostId === this.agent.hostId && this.agent.provider instanceof SimProvider)
+      throw Error("ส่งออก APK ใช้กับ Android จริงเท่านั้น");
+    if (this.exportInFlight) throw Error("กำลังส่งออก APK อีกงานหนึ่ง รอให้เสร็จก่อน");
+    this.exportInFlight = true;
+    try {
+      const parts = await this.action(key, { type: "app-export-bundle", package: pkg, timeoutMs: 120000 },
+        { connectionId, trustedExport: true });
+      return await bundle.saveBundle(directory, pkg, parts);
+    } finally { this.exportInFlight = false; }
+  }
   async action(key, action, context = {}) {
+    if (this.adbRestarting) throw Error("กำลังรีสตาร์ต ADB server");
+    if (["app-export", "app-export-bundle"].includes(action?.type) && !context.trustedExport)
+      throw Error("ใช้หน้าต่างบันทึก APK เท่านั้น");
+    if (["app-clear", "app-uninstall"].includes(action?.type) && !context.trustedAppMutation)
+      throw Error("ใช้หน้าต่างยืนยันแอปและเป้าหมายเท่านั้น");
     context = {
       ...context,
       deadline:
-        Date.now() +
-        Math.max(1000, Math.min(120000, Number(action.timeoutMs) || 120000)),
+        Math.min(context.deadline ?? Infinity, Date.now() +
+        Math.max(1000, Math.min(120000, Number(action.timeoutMs) || 120000))),
     };
     const item = this.resolveDevice(key);
     const stf = this.stf.get(item.hostId);
@@ -1081,12 +1243,15 @@ class Coordinator extends EventEmitter {
     const leaseUntil =
       context.leaseUntil ?? (lease?.until > Date.now() ? lease.until : null);
     const checkQueue = () => {
+      const currentSlot = context.expectedSlot === undefined
+        ? undefined : this.devices().find((device) => device.id === key)?.slot;
       if (
         this.access.generation(key) !== generation ||
         (leaseUntil && leaseUntil <= Date.now()) ||
+        (context.expectedSlot !== undefined && currentSlot !== context.expectedSlot) ||
         context.cancelled?.()
       )
-        throw Object.assign(Error("ยกเลิกคำสั่งที่รอส่งหลังคืนเครื่องหรือยกเลิกงาน"), {
+        throw Object.assign(Error("ยกเลิกคำสั่งที่รอส่งหลังเปลี่ยนช่อง คืนเครื่อง หรือยกเลิกงาน"), {
           cancelled: true,
         });
       this.access.check(key);
@@ -1169,7 +1334,7 @@ class Coordinator extends EventEmitter {
         let result, failure;
         const execute = async (action) => {
           if (stf) {
-            if (["install", "push", "helper-remove"].includes(action.type))
+            if (["install", "push", "helper-remove", "app-clear", "app-uninstall", "app-export", "app-export-bundle"].includes(action.type))
               this.access.require("admin");
             if (
               this.stf.get(item.hostId) !== stf ||
@@ -1252,7 +1417,7 @@ class Coordinator extends EventEmitter {
   async dispatch(item, action, correlationId, beforeSend = () => {}) {
     if (!action || !validActionTypes.has(action.type))
       throw new Error("Unsupported action");
-    if (["install", "push", "helper-remove"].includes(action.type))
+    if (["install", "push", "helper-remove", "app-clear", "app-uninstall", "app-export", "app-export-bundle"].includes(action.type))
       this.access.require("admin");
     if (item.hostId === this.agent.hostId)
       return this.agent.action(
@@ -1273,11 +1438,12 @@ class Coordinator extends EventEmitter {
     };
     if (["push", "install"].includes(action.type)) {
       payload.asset = await require("./transfer.cjs").pack(action.file);
-      payload.action = { type: action.type };
+      payload.action = { type: action.type, ...(action.type === "push" ? { mediaScan: action.mediaScan === true } : {}) };
     }
     beforeSend();
     try {
-      return await this.requestHost(host, "POST", "/v1/action", payload);
+      const reply = await this.requestHost(host, "POST", "/v1/action", payload);
+      return reply?.result ?? reply;
     } catch (error) {
       if (!error.responded || error.unknown) error.unknown = true;
       throw error;
@@ -1326,6 +1492,7 @@ class Coordinator extends EventEmitter {
   }
   async media(input) {
     if (input.op === "open") {
+      if (this.adbRestarting) throw Error("กำลังรีสตาร์ต ADB server");
       const actor = this.access.actor().id;
       for (const [key, old] of this.mediaRoutes)
         if (Date.now() - old.lastRead > 30000) this.mediaRoutes.delete(key);
@@ -1334,6 +1501,8 @@ class Coordinator extends EventEmitter {
       this.pendingMediaOpens++;
       try {
         const d = this.resolveDevice(input.deviceId);
+        if (input.profile?.fps === 60 && !d.capabilities?.includes("fps-60"))
+          throw Error("เส้นทางนี้ยังไม่พิสูจน์ 60 fps");
         const host = this.store.data.hosts.find((h) => h.id === d.hostId);
         const stf = this.stf.get(d.hostId);
         const grant = stf?.grant(d, this.access.actor().id);
@@ -1420,6 +1589,23 @@ class Coordinator extends EventEmitter {
     this.agent.media.stop(route.id);
     return {};
   }
+  async probe60(key, connectionId) {
+    this.access.require("operator");
+    const device = this.resolveDevice(key);
+    this.access.check(key);
+    if (device.connectionId !== connectionId || device.source === "DeviceFarmer STF" ||
+        device.platform?.startsWith("iOS") || !device.capabilities?.includes("screenshot"))
+      throw Error("Provider หรือการเชื่อมต่อนี้ตรวจ 60 fps ไม่ได้");
+    if (device.hostId === this.agent.hostId)
+      return this.agent.media.probe60(device.serial, device.connectionId, device.transportId);
+    const host = this.store.data.hosts.find((item) => item.id === device.hostId);
+    if (!host || !this.hostMetrics.get(host.id)?.mediaBinding)
+      throw Error("Agent นี้ยังไม่รองรับการตรวจเฟรม");
+    const result = await this.requestHost(host, "POST", "/v1/media", { op: "probe60",
+      serial: device.serial, connectionId: device.connectionId, transportId: device.transportId });
+    await this.pollHosts();
+    return result;
+  }
   async openMirror(key) {
     if (this.accounts) throw Error("ใช้จอในแอปเพื่อให้ตรวจสิทธิ์ก่อนทุกคำสั่ง");
     this.access.check(key);
@@ -1459,6 +1645,7 @@ class Coordinator extends EventEmitter {
     },
     previous,
   ) {
+    if (this.adbRestarting) throw Error("กำลังรีสตาร์ต ADB server");
     if (
       !Array.isArray(deviceIds) ||
       !deviceIds.length ||
@@ -1467,6 +1654,10 @@ class Coordinator extends EventEmitter {
       throw new Error("Select 1–200 devices");
     if (!action || !validActionTypes.has(action.type))
       throw new Error("Unsupported action");
+    if (["app-export", "app-export-bundle"].includes(action.type)) throw Error("ใช้หน้าต่างบันทึก APK เท่านั้น");
+    if (["app-clear", "app-uninstall"].includes(action.type)) throw Error("ใช้หน้าต่างยืนยันแอปและเป้าหมายเท่านั้น");
+    if (action.files && (action.type !== "push" || typeof action.files !== "object" || Array.isArray(action.files)))
+      throw Error("แผนไฟล์รายเครื่องไม่ถูกต้อง");
     const enqueuedAt = performance.now();
     const unique = [...new Set(deviceIds)];
 
@@ -1479,6 +1670,15 @@ class Coordinator extends EventEmitter {
     );
     const delay = Math.min(Math.max(Number(delayMs) || 0, 0), 60000);
     const targetMap = new Map(this.devices().map((d) => [d.id, d]));
+    if (action.files) {
+      this.access.require("admin");
+      if (Object.keys(action.files).length !== unique.length ||
+          unique.some((key) => typeof action.files[key] !== "string" ||
+            !Number.isInteger(targetMap.get(key)?.slot) ||
+            action.slotBindings?.[key] !== targetMap.get(key)?.slot ||
+            action.connectionBindings?.[key] !== targetMap.get(key)?.connectionId))
+        throw Error("ไฟล์ ช่อง หรือการเชื่อมต่อไม่ตรงกับแผนที่ยืนยัน");
+    }
     const job = {
       id: id(),
       action,
@@ -1510,7 +1710,14 @@ class Coordinator extends EventEmitter {
         };
       }),
     };
-    if (transfer.isFileAction(action)) {
+    if (action.files) {
+      for (const target of job.targets)
+        target.asset = await transfer.pin(
+          { type: "push", file: action.files[target.deviceId] },
+          previous?.targets.find((old) => old.deviceId === target.deviceId)?.asset ||
+            action.expectedAssets?.[target.deviceId],
+        );
+    } else if (transfer.isFileAction(action)) {
       this.access.require("admin");
       if (previous && !previous.action.asset)
         throw Error("งานรุ่นเดิมไม่มี SHA-256 ให้เลือกไฟล์แล้วสร้างงานใหม่");
@@ -1538,7 +1745,7 @@ class Coordinator extends EventEmitter {
           if (!target.readyAtSubmission)
             throw Error("เครื่องไม่พร้อมเมื่อเริ่มงาน ตรวจเป้าหมายแล้วส่งใหม่");
           const command = require("./targets.cjs").resolveStep(
-            action,
+            action.files ? { type: "push", file: action.files[target.deviceId], asset: target.asset, mediaScan: action.mediaScan } : action,
             this.resolveDevice(target.deviceId),
           );
           command.timeoutMs = Math.max(
@@ -1609,6 +1816,7 @@ class Coordinator extends EventEmitter {
         await worker();
       } catch (error) {
         this.jobCancels.add(job.id);
+        this.releasePaused(job.id);
         this.access.wake();
         throw error;
       }
@@ -1629,7 +1837,36 @@ class Coordinator extends EventEmitter {
       throw new Error("Running job not found");
     this.checkJobOwner(job);
     this.jobCancels.add(jobId);
+    this.releasePaused(jobId);
     this.access.wake();
+    this.emit("update");
+  }
+  releasePaused(jobId) {
+    const pause = this.jobPauses.get(jobId);
+    this.jobPauses.delete(jobId);
+    pause?.resolve();
+  }
+  pauseJob(jobId) {
+    const job = this.store.data.jobs.find((item) => item.id === jobId);
+    if (!job || job.state !== "running" || !["macro", "slot-files"].includes(job.action.type))
+      throw Error("ไม่พบงานรายขั้นที่กำลังทำ");
+    this.checkJobOwner(job);
+    if (this.jobPauses.has(jobId)) return;
+    let resolve;
+    const promise = new Promise((done) => { resolve = done; });
+    this.jobPauses.set(jobId, { promise, resolve });
+    job.paused = true;
+    this.store.save();
+    this.emit("update");
+  }
+  resumeJob(jobId) {
+    const job = this.store.data.jobs.find((item) => item.id === jobId);
+    if (!job || job.state !== "running" || !["macro", "slot-files"].includes(job.action.type))
+      throw Error("ไม่พบงานรายขั้นที่กำลังทำ");
+    this.checkJobOwner(job);
+    delete job.paused;
+    this.store.save();
+    this.releasePaused(jobId);
     this.emit("update");
   }
   async retryFailed(input) {
@@ -1658,25 +1895,41 @@ class Coordinator extends EventEmitter {
         ?.version !== previous.action.version
     )
       throw Error("Macro เปลี่ยนรุ่นแล้ว กรุณาตรวจขั้นตอนก่อนรันใหม่");
+    if (previous.action.type === "slot-files")
+      return this.runMacro({ deviceIds }, previous, false, { mediaScan: previous.action.mediaScan, targets: [] });
     if (previous.action.type === "macro")
       return this.runMacro(
         { macroId: previous.action.macroId, deviceIds },
         previous,
         input.restart === true,
       );
+    const retryAction = previous.action.files
+      ? {
+          ...previous.action,
+          ...Object.fromEntries(["files", "slotBindings", "connectionBindings", "expectedAssets"].map((field) =>
+            [field, Object.fromEntries(deviceIds.map((key) => [key, previous.action[field]?.[key]]))],
+          )),
+        }
+      : previous.action;
     return this.batch(
       {
         deviceIds,
-        action: previous.action,
+        action: retryAction,
         values: previous.values,
         ...previous.options,
       },
       previous,
     );
   }
-  saveMacro({ id: macroId, name, steps, retryCount = 0 }) {
+  saveMacro({ id: macroId, name, steps, retryCount = 0, speed = 1, kind }) {
     const editor = this.access.require("operator");
     const stored = this.store.data.macros.find((m) => m.id === macroId);
+    if (kind && kind !== "script") throw Error("ชนิด Macro ไม่ถูกต้อง");
+    const isScript = stored?.kind === "script" || kind === "script";
+    if (isScript) {
+      if (speed !== 1 || retryCount !== 0) throw Error("สคริปต์ใช้ความเร็ว 1 และไม่ส่งซ้ำอัตโนมัติ");
+      steps = require("./script.cjs").compileScript(steps);
+    }
     if (
       this.accounts &&
       editor.role !== "admin" &&
@@ -1698,26 +1951,42 @@ class Coordinator extends EventEmitter {
             throw Error("เงื่อนไขไม่ถูกต้อง");
           validateSteps(step.then, depth + 1);
           validateSteps(step.else || [], depth + 1);
+        } else if (step.type === "loop") {
+          if (!Number.isInteger(step.times) || step.times < 1 || step.times > 20)
+            throw Error("วนซ้ำได้ 1–20 รอบ");
+          validateSteps(step.steps, depth + 1);
         } else if (step.type === "wait") {
-          if (!Number.isFinite(step.ms) || step.ms < 0 || step.ms > 60000)
+          const min = step.minMs ?? step.ms;
+          const max = step.maxMs ?? step.ms;
+          if (!Number.isInteger(min) || !Number.isInteger(max) || min < 0 || max < min || max > 60000)
             throw Error("รอได้ 0–60000 ms");
-        } else if (!validActionTypes.has(step.type))
+        } else if (["app-export", "app-export-bundle", "app-clear", "app-uninstall"].includes(step.type))
+          throw Error("จัดการแอปนี้จากหน้ารายละเอียดเท่านั้น");
+        else if (!validActionTypes.has(step.type))
           throw Error("ไม่รองรับขั้นตอนนี้");
-        else if (["install", "push", "helper-remove"].includes(step.type))
+        else if (["install", "push", "helper-remove", "app-clear", "app-uninstall"].includes(step.type))
           this.access.require("admin");
       }
     };
     validateSteps(steps);
+    const maxExpanded = (items) => items.reduce((count, step) =>
+      count + (step.type === "if"
+        ? Math.max(maxExpanded(step.then), maxExpanded(step.else || []))
+        : step.type === "loop"
+          ? step.times * maxExpanded(step.steps)
+          : 1), 0);
+    if (maxExpanded(steps) > 100) throw Error("Macro เกิน 100 ขั้นตอนหลังขยาย");
     safeString(name, 100);
+    if (!Number.isFinite(speed) || speed < 0.25 || speed > 4)
+      throw Error("ความเร็ว Macro ต้องอยู่ระหว่าง 0.25–4");
     if (!Array.isArray(steps) || !steps.length || steps.length > 100)
       throw new Error("Macro needs 1–100 steps");
     const clean = steps.map((step) => {
       if (step.type === "wait")
-        return {
-          type: "wait",
-          ms: Math.min(Math.max(Number(step.ms) || 0, 0), 60000),
-        };
-      if (step.type === "if") return structuredClone(step);
+        return step.minMs !== undefined
+          ? { type: "wait", minMs: step.minMs, maxMs: step.maxMs }
+          : { type: "wait", ms: step.ms };
+      if (["if", "loop"].includes(step.type)) return structuredClone(step);
       if (!validActionTypes.has(step.type))
         throw new Error(`Invalid macro step: ${step.type}`);
       return { ...step };
@@ -1732,6 +2001,8 @@ class Coordinator extends EventEmitter {
       ];
       existing.name = name.trim();
       existing.retryCount = retryCount;
+      existing.speed = speed;
+      if (isScript) existing.kind = "script";
       existing.steps = clean;
       existing.version++;
     } else
@@ -1741,6 +2012,8 @@ class Coordinator extends EventEmitter {
         name: name.trim(),
         steps: clean,
         retryCount,
+        speed,
+        ...(isScript ? { kind: "script" } : {}),
         version: 1,
       });
     this.store.save();
@@ -1757,23 +2030,78 @@ class Coordinator extends EventEmitter {
     this.store.save();
     this.emit("update");
   }
-  async runMacro({ macroId, deviceIds }, previous, restart = false) {
-    const macro = this.store.data.macros.find((item) => item.id === macroId);
+  saveScript({ id: scriptId, name, steps }) {
+    if (scriptId && this.store.data.macros.find((m) => m.id === scriptId)?.kind !== "script")
+      throw Error("แก้ไขได้เฉพาะสคริปต์");
+    const before = new Set(this.store.data.macros.map((m) => m.id));
+    this.saveMacro({ id: scriptId, name, steps, retryCount: 0, speed: 1, kind: "script" });
+    const script = scriptId
+      ? this.store.data.macros.find((m) => m.id === scriptId)
+      : this.store.data.macros.find((m) => !before.has(m.id));
+    return script;
+  }
+  runScript({ scriptId, deviceIds, variables, planSeed, maxRuntimeMs }) {
+    if (this.store.data.macros.find((m) => m.id === scriptId)?.kind !== "script")
+      throw Error("ไม่พบสคริปต์ที่บันทึก");
+    return this.runMacro({ macroId: scriptId, deviceIds, variables, planSeed, maxRuntimeMs });
+  }
+  saveCommand({ name, action }) {
+    const actor = this.access.require("operator");
+    safeString(name, 100);
+    if ((this.store.data.commands || []).length >= 100)
+      throw Error("คลังคำสั่งเต็ม 100 รายการ");
+    const clean = require("./commands.cjs").validateCommand(action);
+    const command = { id: id(), actor: actor.id, name: name.trim(), action: clean };
+    this.store.data.commands ||= [];
+    this.store.data.commands.push(command);
+    this.store.save();
+    this.emit("update");
+    return command;
+  }
+  deleteCommand(commandId) {
+    const actor = this.access.require("operator");
+    const command = this.store.data.commands?.find((c) => c.id === commandId);
+    if (!command) throw Error("ไม่พบคำสั่ง");
+    if (this.accounts && actor.role !== "admin" && command.actor !== actor.id)
+      throw Error("ลบได้เฉพาะคำสั่งของตนเอง");
+    this.store.data.commands = this.store.data.commands.filter((c) => c.id !== commandId);
+    this.store.save();
+    this.emit("update");
+  }
+  async runMacro({ macroId, deviceIds, variables = {}, planSeed, maxRuntimeMs }, previous, restart = false, slotPlan = null) {
+    if (this.adbRestarting) throw Error("กำลังรีสตาร์ต ADB server");
+    const isSlotFiles = !!slotPlan;
+    const macro = isSlotFiles
+      ? { steps: [], version: 1, retryCount: 0, speed: 1 }
+      : this.store.data.macros.find((item) => item.id === macroId);
     if (!macro) throw new Error("Macro not found");
+    if (macro.kind === "script") require("./script.cjs").compileScript(macro.steps);
     if (
       !Array.isArray(deviceIds) ||
       !deviceIds.length ||
       deviceIds.length > 200
     )
       throw new Error("Select devices");
+    validateVariables(variables, deviceIds);
     const steps = structuredClone(macro.steps);
+    if (macro.kind === "script")
+      for (const step of steps) if (step.type !== "wait") step.timeoutMs = 15000;
+    planSeed ||= id();
     const deviceMap = new Map(this.devices().map((d) => [d.id, d]));
     const retryCount = Math.min(3, Math.max(0, Number(macro.retryCount) || 0));
+    const scriptRuntimeMs = macro.kind === "script"
+      ? Math.min(180000, Math.max(1, Number(maxRuntimeMs ?? previous?.maxRuntimeMs ?? 180000))) : null;
+    if (macro.kind === "script" && !Number.isInteger(scriptRuntimeMs))
+      throw Error("เวลาสคริปต์ไม่ถูกต้อง");
+    const scriptDeadline = scriptRuntimeMs ? Date.now() + scriptRuntimeMs : null;
     const job = {
       actor: this.access.require("operator").id,
       id: id(),
-      action: { type: "macro", macroId, version: macro.version },
+      action: isSlotFiles
+        ? { type: "slot-files", mediaScan: slotPlan.mediaScan === true }
+        : { type: "macro", macroId, version: macro.version },
       createdAt: new Date().toISOString(),
+      ...(scriptRuntimeMs ? { maxRuntimeMs: scriptRuntimeMs } : {}),
       state: "running",
       targets: [...new Set(deviceIds)].map((key) => ({
         deviceId: key,
@@ -1782,13 +2110,29 @@ class Coordinator extends EventEmitter {
           ? this.access.leases.get(key)?.until
           : null,
         steps: journal.planSteps(
-          require("./targets.cjs").expand(steps, deviceMap.get(key) || {}),
+          previous?.targets.find((t) => t.deviceId === key)?.steps?.map((s) => s.command) ||
+            (isSlotFiles
+              ? (slotPlan.targets.find((t) => t.deviceId === key)?.files || []).map((file) => ({
+                  type: "push", file: file.file,
+                  asset: { name: file.name, bytes: file.bytes, sha256: file.sha256 },
+                  destination: file.destination,
+                  mediaScan: slotPlan.mediaScan === true,
+                  timeoutMs: 120000,
+                }))
+              : require("./targets.cjs").expand(
+              steps,
+              deviceMap.get(key) || {},
+              variables[key] || {},
+              { speed: macro.speed || 1, planSeed },
+            )),
           previous?.targets.find((t) => t.deviceId === key),
           restart,
         ),
         readyAtSubmission:
           deviceMap.get(key)?.state === "device" &&
           !deviceMap.get(key)?.identityPending &&
+          (!isSlotFiles || (!deviceMap.get(key)?.capabilities ||
+            deviceMap.get(key).capabilities.includes("push"))) &&
           (deviceMap.get(key)?.source !== "DeviceFarmer STF" ||
             !!this.stf
               .get(deviceMap.get(key).hostId)
@@ -1799,10 +2143,16 @@ class Coordinator extends EventEmitter {
           .get(deviceMap.get(key)?.hostId)
           ?.grant(deviceMap.get(key), this.access.actor().id)?.reservation,
         connectionId: deviceMap.get(key)?.connectionId,
+        transportId: deviceMap.get(key)?.transportId,
+        ...(isSlotFiles ? { slot: slotPlan.targets.find((t) => t.deviceId === key)?.slot ??
+          previous?.targets.find((t) => t.deviceId === key)?.slot } : {}),
         correlationId: id(),
         state: "queued",
       })),
     };
+    if (macro.kind === "script")
+      for (const target of job.targets)
+        require("./script.cjs").compileScript(target.steps.map((step) => step.command));
     if (previous && !restart)
       for (const target of job.targets) {
         const old = previous.targets.find(
@@ -1811,7 +2161,8 @@ class Coordinator extends EventEmitter {
         if (
           old.hostId !== target.hostId ||
           old.connectionId !== target.connectionId ||
-          old.source !== target.source
+          old.source !== target.source ||
+          (isSlotFiles && (old.slot !== target.slot || old.transportId !== target.transportId))
         )
           throw Error("เส้นทางเปลี่ยน ตรวจเครื่องและเริ่ม Macro ใหม่จากหน้าตัวอย่าง");
       }
@@ -1824,7 +2175,7 @@ class Coordinator extends EventEmitter {
         if (!pins.has(cmd.file))
           pins.set(
             cmd.file,
-            await transfer.pin(cmd, previous ? cmd.asset : undefined),
+            await transfer.pin(cmd, cmd.asset),
           );
         const pinned = pins.get(cmd.file);
         if (previous && cmd.asset && cmd.asset.sha256 !== pinned.sha256)
@@ -1836,11 +2187,12 @@ class Coordinator extends EventEmitter {
     let index = 0;
     const limit = Math.min(
       this.store.data.settings.maxConcurrent || 8,
-      32,
+      macro.kind === "script" ? 4 : 32,
       job.targets.length,
     );
     const worker = async () => {
       while (index < job.targets.length) {
+        if (this.jobPauses.has(job.id)) await this.jobPauses.get(job.id).promise;
         const target = job.targets[index++];
         if (this.jobCancels.has(job.id)) {
           target.state = "cancelled";
@@ -1853,6 +2205,14 @@ class Coordinator extends EventEmitter {
             throw Error("เครื่องไม่พร้อมเมื่อเริ่มงาน ตรวจเป้าหมายแล้วส่งใหม่");
           for (const [stepIndex, record] of target.steps.entries()) {
             if (record.state === "succeeded") continue;
+            if (this.jobPauses.has(job.id)) await this.jobPauses.get(job.id).promise;
+            if (scriptDeadline && Date.now() >= scriptDeadline) {
+              target.step = stepIndex + 1;
+              const expired = journal.beginAttempt(record, job, target);
+              expired.finishedAt = new Date().toISOString();
+              expired.state = record.state = "failed";
+              throw Error("สคริปต์เกินเวลา 180 วินาทีหรือเวลาที่ตั้งไว้");
+            }
             const step = record.command;
             target.step = stepIndex + 1;
             if (this.jobCancels.has(job.id)) {
@@ -1862,6 +2222,11 @@ class Coordinator extends EventEmitter {
             if (step.type === "wait") {
               const a = journal.beginAttempt(record, job, target);
               await sleep(step.ms);
+              if (scriptDeadline && Date.now() >= scriptDeadline) {
+                a.finishedAt = new Date().toISOString();
+                a.state = record.state = "failed";
+                throw Error("สคริปต์เกินเวลา 180 วินาทีหรือเวลาที่ตั้งไว้");
+              }
               a.finishedAt = new Date().toISOString();
               a.state = record.state = this.jobCancels.has(job.id)
                 ? "cancelled"
@@ -1876,7 +2241,7 @@ class Coordinator extends EventEmitter {
               for (let attempt = 0; ; attempt++) {
                 const entry = journal.beginAttempt(record, job, target);
                 try {
-                  await this.action(target.deviceId, step, {
+                  const result = await this.action(target.deviceId, step, {
                     record,
                     entry,
                     target,
@@ -1885,10 +2250,16 @@ class Coordinator extends EventEmitter {
                     cancelled: () => this.jobCancels.has(job.id),
                     correlationId: target.correlationId,
                     connectionId: target.connectionId,
+                    transportId: target.transportId,
+                    expectedSlot: target.slot,
+                    deadline: scriptDeadline,
                     reservation: target.reservation,
                   });
+                  record.result = String(result ?? "").slice(0, 500);
+                  delete record.error;
                   break;
                 } catch (e) {
+                  record.error = String(e.message || e).slice(0, 500);
                   entry.finishedAt = new Date().toISOString();
                   entry.state = record.state = e.unknown
                     ? "unknown"
@@ -1926,6 +2297,8 @@ class Coordinator extends EventEmitter {
     };
     this.runWorkers(job, limit, worker)
       .then(() => {
+        this.releasePaused(job.id);
+        delete job.paused;
         job.state = this.jobCancels.has(job.id)
           ? "cancelled"
           : job.targets.some((target) =>
@@ -1939,6 +2312,8 @@ class Coordinator extends EventEmitter {
         this.emit("update");
       })
       .catch((error) => {
+        this.releasePaused(job.id);
+        delete job.paused;
         job.state = "failed";
         job.error = error.message;
         for (const target of job.targets)

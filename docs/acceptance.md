@@ -1,3 +1,26 @@
+# ตรวจรับฟีเจอร์ PhoneFarm สำหรับซอร์ส 0.3.5 (Windows, simulator)
+
+ตารางนี้สรุปหลักฐานที่บันทึกไว้เมื่อ 2026-12-03 จากการรันซอฟต์แวร์ใน Windows ไม่ใช่ผลตรวจโทรศัพท์หรือบอร์ดจริง เมื่อรันตรวจรับรอบใหม่ ให้ใช้ `BOX_QA_OUTPUT` เป็นชื่อไฟล์ใหม่; `scripts/acceptance.cjs` เปิด Electron กับ simulator และสร้างไฟล์แบบไม่ทับไฟล์เดิม
+
+| รายการ | ผลที่ตรวจจริง | ขอบเขต |
+| --- | --- | --- |
+| `npm run typecheck`, `npm run lint`, `npm run build` | ผ่าน | Windows, ซอร์ส 0.3.5 ใน working tree |
+| `npm test` | ผ่าน 85/85 | กำหนด `ADB_PATH` และ OpenSSL ใน `PATH`; ชุดทดสอบใช้ simulator/fixture ไม่สั่งโทรศัพท์จริง |
+| `BOX_QA_FLOW_ONLY=1 npm run acceptance` | ผ่าน | Electron + simulator: จอว่าง, กลุ่ม, ภาพ, Home, งาน, รีสตาร์ต, สลับ A→B ระหว่างเฟรมช้า, หน้าต่างควบคุมแยก, สคริปต์จำกัด, ไฟล์สองไฟล์ต่อช่อง, ปุ่มที่ simulator ทำไม่ได้ถูกปิด และ dialog ยกเลิกแล้ว audit ไม่มีคำสั่ง |
+| `npm run acceptance` โดยตั้ง `BOX_QA_OUTPUT` | ผ่าน 14 สถานการณ์ (UI flow 1 + โหลด 13) | [ผล simulator รอบพัฒนานี้](evidence/phonefarm-simulator-2026-12-03-parity-verified.json): ทะเบียน 10/40/100/200, พร้อม/ออฟไลน์/จองโดยผู้อื่น และจอสด 8 จอ; Windows ไม่รองรับ SIGSTOP/SIGCONT จึงไม่ได้ตรวจหยุด/กลับมาของ Agent ในขั้นนี้ |
+| ไฟล์รายช่อง | ผ่าน `tests/slot-files.test.cjs` | หลายไฟล์/ช่อง, hash, สลับลำดับค้นพบ/ช่อง/connection, สายเปลี่ยนกลางคิว, สิทธิ์หมด, pause/cancel และ unknown ที่ยืนยันก่อน retry |
+| APK, MediaStore, key, จอแยก, 60 fps และสคริปต์ | ผ่าน `tests/apk-export.test.cjs`, `tests/adb-key.test.cjs`, `tests/detached.test.cjs`, `tests/media60.test.cjs`, `tests/script-limits.test.cjs` | ทดสอบ contract/fixture และข้อห้าม ไม่ใช่การส่งออกจาก Android หรือการวัด 60 fps จริง |
+
+ยังต้องตรวจบน Android/ฮาร์ดแวร์จริง: app foreground และผล clear/uninstall/stop, base/split APK local/Agent กับขนาดจริง, MediaStore บน Android หลายรุ่น, provisioning และเปลี่ยน ADB key ของบอร์ดไร้จอ, clipboard copy/paste ในแอปปลายทาง, notification shade, หน้าต่างแยกบน Agent/STF จริง, การวัดเฟรมต้นทาง 60 fps และ soak หลายจอ, การหลุดสายระหว่างโอน ห้ามนับผล simulator เป็นการรับรองฮาร์ดแวร์
+
+เกณฑ์ตรวจรับฟีเจอร์แต่ละรายการและหลักฐานซอร์สอยู่ใน [ตารางเทียบ PhoneFarm](phonefarm-parity.md) ส่วนรายการที่ยังเปิดอยู่ใน [งานที่ยังเปิด](remaining-work.md) การทดสอบอุปกรณ์จริงต้องได้รับอนุญาตแยกต่างหาก
+
+# ตรวจรับ Box Phone Desktop 0.3.5
+
+รอบ 0.3.5 เพิ่มการตรวจจอรวมและหน้าโฟกัสที่ 1280×800 และ 1440×900 กับข้อมูลจำลอง 0, 1, 4 และ 12 เครื่อง ตรวจการเลื่อน การแสดงสถานะ ผลคำสั่งรายเครื่อง และการสลับ A→B ขณะภาพ A มาช้า ผลอยู่ใน [บันทึกหลังแก้](evidence/0.3.5/after.json), [ขั้นตอนโฟกัส](evidence/0.3.5/focus-flow.txt), [ภาพจอรวม](evidence/0.3.5/after-grid.png) และ [ภาพหน้าโฟกัส](evidence/0.3.5/after-focus.png) มี [บันทึกการเปิดภาพหนึ่งเครื่อง](evidence/0.3.5/xiaomi.json) แยกจากกรณีจำลอง
+
+ชุดทดสอบ Node ใน [บันทึกผล](evidence/0.3.5/tests.txt) ผ่าน 60 กรณี บันทึกนี้ไม่ได้ยืนยันแพ็กเกจ Windows, การควบคุม iPhone จริง หรือการใช้งานหลายโฮสต์บนฮาร์ดแวร์จริง
+
 # ตรวจรับ Box Phone Desktop 0.3.2
 
 | ความสามารถ | วิธีตรวจ | หลักฐาน |

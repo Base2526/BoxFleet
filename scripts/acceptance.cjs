@@ -9,7 +9,7 @@ const { once } = require("node:events");
 const crypto = require("node:crypto");
 const assert = require("node:assert/strict");
 const executablePath = process.argv[2] || require("electron");
-const packaged = !executablePath.endsWith("/MacOS/Electron");
+const packaged = path.resolve(executablePath) !== path.resolve(require("electron"));
 async function launch(dir, env) {
   return _electron.launch({
     executablePath,
@@ -150,6 +150,7 @@ async function load(n, faults, withVideo = false, occupied = false) {
     await search.fill("");
     let frameMetrics = [];
     if (withVideo) {
+      await w.getByLabel("จำนวนจอสดสูงสุด").selectOption("8");
       await w.evaluate(async () => {
         const snap = await window.boxPhone.snapshot();
         const order = snap.hosts.flatMap((h) =>
@@ -212,29 +213,31 @@ async function load(n, faults, withVideo = false, occupied = false) {
       assert.equal(frameMetrics.length, 8);
       for (const r of frameMetrics)
         assert(r.observedSourceFrameIntervalP95Ms > 0);
-      agent.kill("SIGSTOP");
-      try {
-        await w.waitForFunction(
-          () =>
-            document.querySelectorAll('img[data-fresh="true"]').length === 4,
-          null,
-          { timeout: 8500 },
-        );
-      } finally {
-        agent.kill("SIGCONT");
-      }
-      try {
-        await w.waitForFunction(
-          () =>
-            document.querySelectorAll('img[data-fresh="true"]').length === 8,
-          null,
-          { timeout: 12000 },
-        );
-      } catch (error) {
-        console.error(
-          await w.locator(".phone-card [role=status]").allTextContents(),
-        );
-        throw error;
+      if (process.platform !== "win32") {
+        agent.kill("SIGSTOP");
+        try {
+          await w.waitForFunction(
+            () =>
+              document.querySelectorAll('img[data-fresh="true"]').length === 4,
+            null,
+            { timeout: 8500 },
+          );
+        } finally {
+          agent.kill("SIGCONT");
+        }
+        try {
+          await w.waitForFunction(
+            () =>
+              document.querySelectorAll('img[data-fresh="true"]').length === 8,
+            null,
+            { timeout: 12000 },
+          );
+        } catch (error) {
+          console.error(
+            await w.locator(".phone-card [role=status]").allTextContents(),
+          );
+          throw error;
+        }
       }
     }
     const result = await w.evaluate(async () => {
@@ -321,15 +324,17 @@ async function load(n, faults, withVideo = false, occupied = false) {
       };
     });
     result.sourceFrames = frameMetrics;
-    if (withVideo) result.agentPauseFreshScreens = [8, 4, 8];
-    const usage = require("node:child_process")
-      .execFileSync("ps", ["-o", "%cpu=,rss=", "-p", String(agent.pid)], {
-        encoding: "utf8",
-      })
-      .trim()
-      .split(/\s+/)
-      .map(Number);
-    result.agentUsage = { cpuPercent: usage[0], rssKiB: usage[1] };
+    if (withVideo) result.agentPauseFreshScreens = process.platform === "win32" ? null : [8, 4, 8];
+    if (process.platform !== "win32") {
+      const usage = require("node:child_process")
+        .execFileSync("ps", ["-o", "%cpu=,rss=", "-p", String(agent.pid)], {
+          encoding: "utf8",
+        })
+        .trim()
+        .split(/\s+/)
+        .map(Number);
+      result.agentUsage = { cpuPercent: usage[0], rssKiB: usage[1] };
+    } else result.agentUsage = null;
     result.searchResponseMs = searchResponseMs;
     result.reactSearchInputToDOMCommitMs = searchCommitMs;
     result.scenario = occupied
@@ -374,10 +379,8 @@ async function flow() {
     await w.getByRole("button", { name: "สร้างกลุ่ม" }).click();
     await w.getByRole("button", { name: "รายละเอียด" }).first().click();
     await w.getByText("แก้ไขทะเบียน", { exact: true }).click();
-    await w
-      .locator(".focus-controls select")
-      .first()
-      .selectOption({ label: "QA" });
+    const groupSelect = w.locator(".focus-controls select").filter({ has: w.locator('option:text-is("QA")') });
+    await groupSelect.selectOption({ label: "QA" });
     await w.getByRole("button", { name: "ปิด ×" }).click();
     await w.getByRole("button", { name: "จอรวม" }).click();
     await w.getByLabel("กรองกลุ่ม").selectOption({ label: "QA" });
@@ -429,6 +432,17 @@ async function flow() {
           e.deviceId === snap.devices.find((d) => d.serial === "SIM-002").id,
       );
     });
+    const detachedPromise = app.waitForEvent("window");
+    await w.getByRole("button", { name: "เปิดจอควบคุมสด ↗" }).click();
+    const detached = await detachedPromise;
+    await detached.locator("#screen[src]").waitFor();
+    await detached.getByRole("button", { name: "Home" }).click();
+    await w.waitForFunction(async () => {
+      const snap = await window.boxPhone.snapshot();
+      return snap.audit.some((entry) => entry.type === "home" &&
+        entry.deviceId === snap.devices.find((device) => device.serial === "SIM-002").id);
+    });
+    await detached.close();
     await w.getByText("ข้อความ ไฟล์ และ Macro", {exact:true}).click();
     await w.getByLabel("บันทึกคำสั่งลง Macro").check();
     await w
@@ -494,7 +508,51 @@ async function flow() {
           j.targets.length === 4,
       ),
     );
-    return "เปิดหน้าเครื่องว่าง สร้างและกรองกลุ่ม เปิดภาพ สั่ง Home ตรวจผลรายเครื่อง เปิดโปรไฟล์เดิมอีกครั้ง สลับ A→B ขณะเฟรม A ช้าและตรวจภาพ ชื่อ และเครื่องที่รับการแตะ";
+    await w.getByPlaceholder("เช่น เปิดหน้าหลักและส่งข้อความ").fill("safe-script");
+    await w.getByPlaceholder("ข้อความสำหรับขั้นตอน").fill("hello");
+    await w.getByRole("button", { name: "+ ข้อความ" }).click();
+    await w.getByRole("button", { name: "บันทึกเป็นสคริปต์จำกัด" }).click();
+    await w.waitForFunction(async () => (await window.boxPhone.snapshot()).macros.some((m) => m.kind === "script"));
+    await w.getByRole("button", { name: "จอรวม" }).click();
+    await w.evaluate(async () => {
+      const s = await window.boxPhone.snapshot();
+      for (let i = 0; i < s.devices.length; i++)
+        await window.boxPhone.setDevice({ id: s.devices[i].id, slot: i + 1 });
+    });
+    for (let i = 1; i <= 4; i++) {
+      const folder = path.join(dir, String(i));
+      await fs.mkdir(folder);
+      await fs.writeFile(path.join(folder, `slot-${i}.jpg`), String(i));
+      await fs.writeFile(path.join(folder, `extra-${i}.png`), `extra-${i}`);
+    }
+    await w.getByText("คำสั่งเพิ่มเติม", { exact: true }).click();
+    w.once("dialog", (d) => d.accept());
+    await w.getByRole("button", { name: "ส่งไฟล์ต่างกันตามหมายเลขช่อง" }).click();
+    await w.waitForFunction(async () => (await window.boxPhone.snapshot()).jobs.some((j) =>
+      j.action.type === "slot-files" && j.state === "completed" && j.targets.length === 4 &&
+      j.targets.every((target) => target.steps.length === 2)));
+    await w.locator(".card-name").first().click();
+    await w.getByText("ข้อความ ไฟล์ และ Macro", { exact: true }).click();
+    await w.getByRole("button", { name: "รายการแอป" }).click();
+    await w.getByLabel("แอปที่ติดตั้ง").waitFor();
+    await w.getByLabel("แอปที่ติดตั้ง").selectOption("com.example.simulated");
+    const beforeClear = await w.evaluate(async () => (await window.boxPhone.snapshot()).audit.filter((e) => e.type === "app-clear").length);
+    assert.equal(await w.getByRole("button", { name: "ล้างข้อมูลแอป" }).isDisabled(), true);
+    assert.equal(await w.evaluate(async () => (await window.boxPhone.snapshot()).audit.filter((e) => e.type === "app-clear").length), beforeClear);
+    await app.evaluate(({ app }) => {
+      const { SimProvider } = process.mainModule.require(app.getAppPath() + "/backend/providers.cjs");
+      const list = SimProvider.prototype.list;
+      SimProvider.prototype.list = async function () {
+        return (await list.call(this)).map((device) => ({ ...device,
+          capabilities: [...device.capabilities, "app-clear"] }));
+      };
+    });
+    await w.evaluate(() => window.boxPhone.refresh());
+    await w.getByRole("button", { name: "ล้างข้อมูลแอป" }).waitFor({ state: "visible" });
+    await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0 }); });
+    await w.getByRole("button", { name: "ล้างข้อมูลแอป" }).click();
+    assert.equal(await w.evaluate(async () => (await window.boxPhone.snapshot()).audit.filter((e) => e.type === "app-clear").length), beforeClear);
+    return "ผ่าน UI simulator: จอและหน้าต่างแยก กลุ่ม สลับภาพ Macro สคริปต์จำกัด ไฟล์หลายไฟล์รายช่อง ปิดคำสั่งที่จำลองไม่ได้ และ dialog ยกเลิกไม่ส่งคำสั่ง";
   } finally {
     await app?.close();
     await fs.rm(dir, { recursive: true, force: true });
@@ -521,7 +579,7 @@ async function flow() {
     results.push(await load(n, false, false, true));
   results.push(await load(200, false, true));
   await fs.writeFile(
-    "docs/evidence/0.3.1/load.json",
+    process.env.BOX_QA_OUTPUT || `docs/evidence/phonefarm-simulator-${new Date().toISOString().slice(0, 10)}-${process.pid}.json`,
     JSON.stringify(
       {
         at: new Date(),
@@ -535,6 +593,9 @@ async function flow() {
           "macro recorder and reorder",
           "dry run without input",
           "macro replay",
+          "detached window input binding",
+          "multiple files per registered slot",
+          "unsupported app action disabled and cancelled dialog sends nothing",
         ],
         host: {
           cpu: os.cpus()[0].model,
@@ -546,6 +607,7 @@ async function flow() {
       null,
       2,
     ),
+    { flag: "wx" },
   );
 })().catch((e) => {
   console.error(e);

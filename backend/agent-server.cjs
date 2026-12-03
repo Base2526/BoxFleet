@@ -26,6 +26,7 @@ const agent = new DeviceAgent({
   hostId: process.env.BOX_PHONE_HOST_ID || "agent",
   provider,
 });
+let exportBusy = false;
 agent.start();
 
 function authorized(header) {
@@ -79,7 +80,8 @@ const handler = async (request, response) => {
           ...require("./resources.cjs").resources(),
         },
         at: agent.lastRefresh,
-        devices: agent.devices,
+        devices: agent.devices.map((device) => agent.media.supports60(device)
+          ? { ...device, capabilities: [...(device.capabilities || []), "fps-60"] } : device),
         lastError: agent.lastError,
       });
     if (request.url === "/v1/wireless" && provider instanceof SimProvider)
@@ -92,6 +94,8 @@ const handler = async (request, response) => {
       );
     if (request.method === "POST" && request.url === "/v1/media") {
       const m = await body(request);
+      if (m.op === "probe60")
+        return json(response, 200, await agent.media.probe60(m.serial, m.connectionId, m.transportId));
       if (m.op === "read")
         return json(response, 200, agent.media.read(m.id, m.after));
       if (m.op === "open") {
@@ -110,6 +114,12 @@ const handler = async (request, response) => {
     }
     if (request.method === "POST" && request.url === "/v1/action") {
       const input = await body(request);
+      if (input.action?.type === "app-export-bundle" && provider instanceof SimProvider)
+        throw Error("ส่งออก APK ใช้กับ Android จริงเท่านั้น");
+      if (input.action?.type === "app-export-bundle") {
+        if (exportBusy) throw Error("Agent กำลังส่งออก APK อีกงานหนึ่ง");
+        exportBusy = true;
+      }
       if (/^[a-f0-9-]{36}$/.test(input.correlationId || ""))
         correlationId = input.correlationId;
       log("action-received");
@@ -120,11 +130,16 @@ const handler = async (request, response) => {
           input.transportId,
           input.connectionId,
         );
-      const result = ["push", "install"].includes(input.action?.type)
-        ? await require("./transfer.cjs").unpack(input.asset, (file) =>
-            dispatch({ type: input.action.type, file }),
-          )
-        : await dispatch(input.action);
+      let result;
+      try {
+        result = ["push", "install"].includes(input.action?.type)
+          ? await require("./transfer.cjs").unpack(input.asset, (file) =>
+              dispatch({ type: input.action.type, file, mediaScan: input.action.type === "push" && input.action.mediaScan === true }),
+            )
+          : await dispatch(input.action);
+      } finally {
+        if (input.action?.type === "app-export-bundle") exportBusy = false;
+      }
       log("action-completed");
       return json(response, 200, {
         result,

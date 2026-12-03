@@ -11,6 +11,7 @@ function defaults() {
     deviceEvents: [],
     groups: [],
     macros: [],
+    commands: [],
     schedules: [],
     hosts: [],
     jobs: [],

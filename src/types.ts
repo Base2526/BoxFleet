@@ -25,6 +25,7 @@ export type Device = {
   name?: string;
   groupId?: string | null;
   location?: string;
+  slot?: number | null;
   note?: string;
   tags?: string[];
   battery?: number | null;
@@ -51,8 +52,11 @@ export type JobTarget = {
     command: {
       type: string;
       asset?: { name: string; bytes: number; sha256: string };
+      destination?: string;
     };
     state: string;
+    result?: string;
+    error?: string;
     attempts: {
       state: string;
       id?: string;
@@ -71,6 +75,7 @@ export type Job = {
   id: string;
   action: { type: string; macroId?: string };
   state: string;
+  paused?: boolean;
   createdAt: string;
   finishedAt?: string;
   targets: JobTarget[];
@@ -88,6 +93,10 @@ export type MacroStep = {
   type: string;
   text?: string;
   ms?: number;
+  minMs?: number;
+  maxMs?: number;
+  times?: number;
+  steps?: MacroStep[];
   package?: string;
 };
 export type Macro = {
@@ -95,6 +104,8 @@ export type Macro = {
   name: string;
   version: number;
   retryCount?: number;
+  speed?: number;
+  kind?: "script";
   history?: { version: number; steps: MacroStep[] }[];
   steps: MacroStep[];
 };
@@ -160,16 +171,18 @@ export type Snapshot = {
   jobs: Job[];
   events: DeviceEvent[];
   macros: Macro[];
+  commands: { id: string; name: string; action: Record<string, unknown> }[];
   schedules: Schedule[];
   hosts: Host[];
   tools: {
     errors?: Record<string, string>;
     adb: string | null;
     scrcpy: string | null;
+    adbKeyConfigured?: boolean;
   };
   settings: Settings;
   simulator: boolean;
-  metrics: { memoryMb: number; uptimeSeconds: number; host: string };
+  metrics: { memoryMb: number; uptimeSeconds: number; host: string; hostFreeMiB?: number; cpuPercent?: number | null };
 };
 
 declare global {
@@ -220,6 +233,7 @@ declare global {
         time: number;
         image: string | null;
       }>;
+      probe60(input: { deviceId: string; connectionId?: string }): Promise<{ supported: boolean; measuredFps: number; reason: string }>;
       snapshot(): Promise<Snapshot>;
       refresh(): Promise<Snapshot>;
       detail(id: string): Promise<Device>;
@@ -229,6 +243,7 @@ declare global {
         deviceId: string;
         action: Record<string, unknown>;
       }): Promise<unknown>;
+      appMutate(input: { deviceId: string; type: "app-clear" | "app-uninstall"; package: string; connectionId?: string }): Promise<unknown>;
       batch(input: {
         deviceIds: string[];
         action: Record<string, unknown>;
@@ -238,6 +253,8 @@ declare global {
         delayMs?: number;
       }): Promise<{ id: string }>;
       cancelJob(id: string): Promise<void>;
+      pauseJob(id: string): Promise<void>;
+      resumeJob(id: string): Promise<void>;
       retryFailed(
         id:
           | string
@@ -254,20 +271,40 @@ declare global {
       deleteGroup(id: string): Promise<void>;
       screenshot(id: string): Promise<string>;
       saveScreenshot(id: string): Promise<boolean>;
-      openMirror(id: string): Promise<unknown>;
-      stopMirror(id: string): Promise<unknown>;
+      openDetached(id: string): Promise<unknown>;
       startRecording(id: string): Promise<unknown>;
       stopRecording(id: string): Promise<unknown>;
       chooseFile(): Promise<string | null>;
+      prepareSlotFiles(input: { deviceIds: string[]; mediaScan: boolean }): Promise<{
+        token: string;
+        targets: {
+          deviceId: string;
+          name?: string;
+          slot: number | null;
+          ready: boolean;
+          reason: string;
+          files: { name: string; bytes: number; sha256: string; destination: string }[];
+        }[];
+      } | null>;
+      runSlotFiles(token: string): Promise<{ id: string }>;
+      selectAdbKey(): Promise<false | { fingerprint: string }>;
+      exportApp(input: { deviceId: string; package: string; connectionId?: string }): Promise<unknown>;
       saveMacro(input: {
         id?: string;
         name: string;
         retryCount?: number;
+        speed?: number;
         steps: MacroStep[];
       }): Promise<unknown>;
+      saveScript(input: { id?: string; name: string; steps: MacroStep[] }): Promise<unknown>;
+      runScript(input: { scriptId: string; deviceIds: string[]; variables?: Record<string, Record<string, string>>; planSeed?: string; maxRuntimeMs?: number }): Promise<{ id: string }>;
+      saveCommand(input: { name: string; action: Record<string, unknown> }): Promise<unknown>;
+      deleteCommand(id: string): Promise<void>;
       runMacro(input: {
         macroId: string;
         deviceIds: string[];
+        variables?: Record<string, Record<string, string>>;
+        planSeed?: string;
       }): Promise<{ id: string }>;
       deleteMacro(id: string): Promise<void>;
       setSchedule(input: {
