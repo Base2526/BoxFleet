@@ -8,6 +8,8 @@ export function Live({
   settings,
   rotation,
   openFocus,
+  closeCard,
+  details,
   startGesture,
   endGesture,
   count,
@@ -20,6 +22,8 @@ export function Live({
   rotation: number;
   count: React.Dispatch<React.SetStateAction<number>>;
   openFocus?: () => void;
+  closeCard?: () => void;
+  details?: React.ReactNode;
   startGesture?: (e: React.PointerEvent<HTMLImageElement>) => void;
   endGesture?: (e: React.PointerEvent<HTMLImageElement>) => void;
 }) {
@@ -29,6 +33,8 @@ export function Live({
   const [received, setReceived] = useState(0),
     [sequenceNumber, setSequenceNumber] = useState(0),
     [actualFps, setActualFps] = useState(0);
+  const [stopped, setStopped] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const arrivals = useRef<number[]>([]);
   const firstArrival = useRef(0),
     openedAt = useRef(0);
@@ -123,6 +129,7 @@ export function Live({
   useEffect(() => {
     setImage("");
     setIssue("");
+    setStopped(false);
     setLast(0);
     setActualFps(0);
     arrivals.current = [];
@@ -133,6 +140,19 @@ export function Live({
       handle = "",
       timer: ReturnType<typeof setTimeout>,
       sequence = 0;
+    async function fail(error: unknown) {
+      if (closed) return;
+      setImage("");
+      if (handle) {
+        const previous = handle;
+        handle = "";
+        await window.boxFleet.media({ op: "stop", handle: previous }).catch(() => {});
+      }
+      if (closed) return;
+      const message = error instanceof Error ? error.message : String(error);
+      setIssue(message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ""));
+      setStopped(true);
+    }
     async function poll() {
       try {
         const frame = await window.boxFleet.media({
@@ -157,10 +177,7 @@ export function Live({
         }
         timer = setTimeout(poll, 1000 / (settings.fps || 10));
       } catch (e) {
-        if (!closed) {
-          setImage("");
-          setIssue(String(e));
-        }
+        await fail(e);
       }
     }
     async function open() {
@@ -183,10 +200,7 @@ export function Live({
         }
         await poll();
       } catch (e) {
-        if (!closed) {
-          setImage("");
-          setIssue(String(e));
-        }
+        await fail(e);
       }
     }
     open();
@@ -203,6 +217,7 @@ export function Live({
     settings.fps,
     settings.width,
     settings.mbps,
+    attempt,
   ]);
   const frameImage = (
     <img
@@ -242,25 +257,50 @@ export function Live({
       }}
     />
   );
+  const recordButton = (
+    <button className="button" disabled={!recording && !fresh} onClick={record}>
+        {recording ? "หยุดบันทึก WebM" : "อัดจอสด WebM"}
+      </button>
+  );
+  const [expanded, setExpanded] = useState(false);
+  const retryButton = stopped && <button className="button" onClick={() => setAttempt(n => n + 1)}>เปิดจอสดอีกครั้ง</button>;
+  if (openFocus) {
+    const state = stopped ? "stopped" : !image ? "waiting" : fresh ? "live" : "stale";
+    return <div className="live-view compact-stream" data-frame-state={state}>
+      <canvas hidden ref={canvas} />
+      <button className="stream-open" aria-label="เปิดเครื่องจากจอสด" onClick={openFocus}>
+        {image ? frameImage : <span>{stopped ? "ไม่มีภาพจากเครื่อง" : "กำลังรอภาพ"}</span>}
+      </button>
+      <div className="live-status">
+        <strong role="status">{stopped ? "จอสดหยุดแล้ว" : state === "waiting" ? "รอเฟรมแรก" : fresh ? "● จอสด" : "Ⅱ เฟรมค้าง"}</strong>
+        <time>{last ? new Date(last).toLocaleTimeString("th", {hour12:false}) : "—"}</time>
+        <span>{last ? (fresh ? actualFps : 0) : "—"} fps</span>
+      </div>
+      {state === "stale" && <p className="live-hint">พักการแตะจนกว่าจะได้รับเฟรมใหม่</p>}
+      {issue && <p role="alert" className="live-hint">{issue}</p>}
+      {retryButton}
+      <div className="live-tools">
+        <button className="button" aria-label="โฟกัสเครื่องนี้" onClick={openFocus}>⛶ โฟกัส</button>
+        <button className="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {expanded ? "ย่อรายละเอียด" : "รายละเอียด"}
+        </button>
+      </div>
+      {expanded && <div className="live-options">
+        {details}
+        <button className="button" onClick={closeCard}>ปิดจอสดในการ์ด</button>
+        {!recording && recordButton}
+      </div>}
+      {recording && recordButton}
+      {note && <p role="status">{note}</p>}
+    </div>;
+  }
   return (
     <div className="live-view">
       <canvas hidden ref={canvas} />
-      {image &&
-        (openFocus ? (
-          <button
-            className="stream-open"
-            aria-label="เปิดเครื่องจากจอสด"
-            onClick={openFocus}
-          >
-            {frameImage}
-          </button>
-        ) : (
-          frameImage
-        ))}
+      {image && frameImage}
       {image && !fresh && <strong className="stale-frame" role="status">เฟรมค้าง · หยุดแตะจนกว่าจะมีภาพใหม่</strong>}
-      <button className="button" disabled={!recording && !fresh} onClick={record}>
-        {recording ? "หยุดบันทึก WebM" : "อัดจอสด WebM"}
-      </button>
+      {recordButton}
+      {retryButton}
       <span>{note}</span>
       <p role="status">
         {issue ||

@@ -161,3 +161,26 @@ body:has(.focus-modal) { overflow:hidden; }
 .theme-light .nav.active { color:#eef6ff; }
 @media(max-width:1100px){.hosts-layout{grid-template-columns:1fr}.host-status-panel{grid-row:1}}
 @media(max-width:700px){.page-intro,.host-adb-warning{align-items:flex-start;flex-direction:column}.host-form-grid,.preferences>label:not(:has(input[type="checkbox"])),.profile-save-row{grid-template-columns:1fr}.host-token-field{grid-column:auto}.wireless-content label{display:grid;margin-right:0}.settings-tabs button{padding:9px 10px}}
+
+.phone-card.live-card { width:min(100%,266px); border-radius:14px; overflow:hidden; }
+.live-card .phone-card-head { padding:8px 10px; }
+.live-card .compact-stream { display:block; min-width:0; }
+.live-card .compact-stream .stream-open { width:100%; height:clamp(230px,48vh,430px); margin:0; padding:0; border-radius:0; color:#b0c5dc; background:#080e19; }
+.live-card .compact-stream .stream-open img { display:block; width:100%; height:100%; max-height:none; object-fit:contain; }
+.live-status,.live-tools,.live-footer { display:flex; align-items:center; gap:8px; padding:7px 10px; }
+.live-status { border-bottom:1px solid #52678260; font-size:12px; font-variant-numeric:tabular-nums; }
+.live-status time { margin-left:auto; }
+.compact-stream[data-frame-state="live"] .live-status strong { color:#76dcaf; }
+.compact-stream[data-frame-state="stale"] .live-status strong,.live-card .live-hint { color:#ffc09e; }
+.live-card .compact-stream .live-hint { margin:7px 10px 0; overflow-wrap:anywhere; }
+.live-tools { justify-content:space-between; }
+.live-tools .button,.live-options .button { padding:4px 8px; font-size:12px; }
+.live-options { padding:0 10px 8px; display:flex; gap:6px; flex-wrap:wrap; }
+.live-facts { flex:1 0 100%; display:grid; grid-template-columns:auto minmax(0,1fr); gap:5px 8px; font-size:12px; margin:2px 0 6px; }
+.live-facts dt { opacity:.78; }
+.live-facts dd { margin:0; text-align:right; overflow-wrap:anywhere; }
+.live-footer { justify-content:space-between; border-top:1px solid #52678260; font-size:11px; }
+.live-footer span:first-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.live-footer span:last-child { flex:none; }
+.theme-light .compact-stream[data-frame-state="live"] .live-status strong { color:#196248; }
+.theme-light .compact-stream[data-frame-state="stale"] .live-status strong,.theme-light .live-card .live-hint { color:#933c27; }

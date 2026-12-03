@@ -1163,13 +1163,28 @@ function App({ onReset }: { onReset: () => void }) {
                   <div className="phone-grid">
                     {pageDevices.map((device) => {
                       const outcome = outcomes.get(device.id);
+                      const showLive = pinned.slice(0, activeLiveLimit).includes(device.id)
+                        && !snapshot?.settings.statusOnly && canStream(device) && !focusId;
+                      const host = snapshot?.hosts.find((h) => h.id === device.hostId)?.name || device.hostId;
+                      function openDevice() {
+                        setFocusId(device.id);
+                        if (showLive) setLiveId(device.id);
+                      }
+                      function toggleLive() {
+                        setImages((old) => {
+                          const next = { ...old };
+                          delete next[device.id];
+                          return next;
+                        });
+                        setPinned((p) => {
+                          if (p.includes(device.id)) return p.filter((id) => id !== device.id);
+                          if (p.length >= activeLiveLimit) { setNotice(`เปิดจอสดได้ ${activeLiveLimit} จอในทรัพยากรขณะนี้`); return p; }
+                          return [...p, device.id];
+                        });
+                      }
                       return (
                         <article
-                          className={
-                            selected.includes(device.id)
-                              ? "phone-card selected"
-                              : "phone-card"
-                          }
+                          className={`phone-card${selected.includes(device.id) ? " selected" : ""}${showLive ? " live-card" : ""}`}
                           key={device.id}
                           onDragOver={(e) => e.preventDefault()}
                           onDrop={(e) => {
@@ -1197,7 +1212,7 @@ function App({ onReset }: { onReset: () => void }) {
                             <button
                               className="card-name"
                               title={nameOf(device)}
-                              onClick={() => setFocusId(device.id)}
+                              onClick={openDevice}
                             >
                               {nameOf(device)}
                             </button>
@@ -1206,14 +1221,10 @@ function App({ onReset }: { onReset: () => void }) {
                                 commandReady(device) ? "state ready" : "state"
                               }
                             >
-                              ● {deviceStatus(device)}
+                              ● {showLive && device.state === "device" ? "เชื่อมต่อ" : deviceStatus(device)}
                             </span>
                           </div>
-                          {pinned.slice(0, activeLiveLimit).includes(device.id) &&
-                          !snapshot?.settings.statusOnly &&
-                          canStream(device) &&
-                          !focusId &&
-                          snapshot ? (
+                          {showLive && snapshot ? (
                             <Live
                               key={
                                 device.id +
@@ -1226,7 +1237,17 @@ function App({ onReset }: { onReset: () => void }) {
                               settings={{ ...snapshot.settings, ...liveProfile }}
                               rotation={0}
                               count={setStreams}
-                              openFocus={() => setFocusId(device.id)}
+                              openFocus={openDevice}
+                              closeCard={toggleLive}
+                              details={<dl className="live-facts">
+                                <dt>ระบบ</dt><dd>{device.platform}</dd>
+                                <dt>การเชื่อมต่อ</dt><dd>{device.source} {device.providerName}</dd>
+                                {device.source === "DeviceFarmer STF" && <><dt>การจอง</dt><dd>{device.stfOwner || (device.stfBusy ? "สงวนไว้" : "ว่าง")}</dd></>}
+                                <dt>เฟรมเป้าหมาย</dt><dd>{liveProfile.fps || snapshot.settings.fps || 10} fps</dd>
+                                <dt>คำสั่งล่าสุด</dt><dd>{outcome ? (actionLabel[outcome.type] || outcome.type) + " · " + (jobLabel[outcome.state] || outcome.state) : "—"}</dd>
+                                {outcome?.error && <><dt>ข้อผิดพลาด</dt><dd>{outcome.error}</dd></>}
+                                <dt>ช่องกล่อง</dt><dd>{device.location || "ยังไม่ระบุ"}</dd>
+                              </dl>}
                             />
                           ) : (
                             <button
@@ -1256,24 +1277,19 @@ function App({ onReset }: { onReset: () => void }) {
                               )}
                             </button>
                           )}
+                          {showLive ? (
+                            <footer className="live-footer">
+                              <span title={host}>{host}</span>
+                              <span>แบตเตอรี่ {device.battery == null ? "—" : device.battery + "%"}</span>
+                            </footer>
+                          ) : <>
                           <div className="card-actions">
                             {!device.platform?.startsWith("iOS") &&
                               canStream(device) &&
                               !snapshot?.settings.statusOnly && (
                                 <button
                                   className="link-button"
-                                  onClick={() => {
-                                    setImages((old) => {
-                                      const next = { ...old };
-                                      delete next[device.id];
-                                      return next;
-                                    });
-                                    setPinned((p) => {
-                                      if (p.includes(device.id)) return p.filter((id) => id !== device.id);
-                                      if (p.length >= activeLiveLimit) { setNotice(`เปิดจอสดได้ ${activeLiveLimit} จอในทรัพยากรขณะนี้`); return p; }
-                                      return [...p, device.id];
-                                    });
-                                  }}
+                                  onClick={toggleLive}
                                 >
                                   {pinned.includes(device.id)
                                     ? "ปิดจอสดในการ์ด"
@@ -1338,6 +1354,7 @@ function App({ onReset }: { onReset: () => void }) {
                               · {device.location || "ยังไม่ระบุช่อง"}
                             </span>
                           </div>
+                          </>}
                         </article>
                       );
                     })}

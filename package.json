@@ -1,6 +1,6 @@
 {
   "name": "boxfleet",
-  "version": "0.3.6",
+  "version": "0.3.8",
   "private": true,
   "description": "Android phone farm desktop manager",
   "main": "electron/main.cjs",

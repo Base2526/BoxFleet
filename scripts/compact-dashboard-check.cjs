@@ -256,6 +256,7 @@ const exe =
           status: await card.locator(".live-view [role=status]").textContent(),
         });
         assert.equal(await card.locator(".thumb-time").count(), 0);
+        if (await card.locator(".compact-stream").count()) await card.getByRole("button", {name:"รายละเอียด", exact:true}).click();
         await card.getByText("ปิดจอสดในการ์ด", { exact: true }).click();
         await card.locator(".thumb-time").waitFor();
         await w.waitForFunction(() =>

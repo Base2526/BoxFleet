@@ -157,6 +157,8 @@ class MediaSessions {
         "32",
         "-analyzeduration",
         "0",
+        "-threads",
+        "1",
         "-f",
         "h264",
         "-i",
@@ -174,12 +176,16 @@ class MediaSessions {
     Object.assign(s, { adb, decode });
     let ended = false;
     const previous = s.sequence;
-    const finish = () => {
+    const finish = (reason) => {
       if (ended) return;
       ended = true;
       adb.kill();
       decode.kill();
       if (!this.sessions.has(s.id)) return;
+      if (reason) {
+        s.error = reason;
+        return;
+      }
       if (s.sequence > previous) s.retries = 0;
       if (++s.retries > 3) {
         s.error = "สตรีมหยุดแล้ว ตรวจ FFmpeg และโฮสต์ก่อนเปิดใหม่";
@@ -188,10 +194,27 @@ class MediaSessions {
       s.restart = setTimeout(() => this.start(s), 250 * 2 ** s.retries);
       s.restart.unref();
     };
-    for (const proc of [adb, decode]) {
-      proc.once("error", finish);
-      proc.once("exit", finish);
+    for (const [proc, tool] of [[adb, "ADB"], [decode, "FFmpeg"]]) {
+      proc.once("error", (err) => finish(err.code === "ENOENT" || err.code === "EACCES"
+        ? `เปิด ${tool} บนโฮสต์ไม่ได้ ตรวจการติดตั้งและสิทธิ์เรียกใช้` : undefined));
+      proc.once("close", () => finish());
     }
+    // adb exec-out can send screenrecord diagnostics on stdout with exit code zero.
+    const displayError = Buffer.from("ERROR: INVALID_LAYER_STACK");
+    let prefixLength = 0;
+    function checkHeader(chunk) {
+      const length = Math.min(chunk.length, displayError.length - prefixLength);
+      if (!chunk.subarray(0, length).equals(displayError.subarray(prefixLength, prefixLength + length))) {
+        adb.stdout.off("data", checkHeader);
+        return;
+      }
+      prefixLength += length;
+      if (prefixLength === displayError.length) {
+        adb.stdout.off("data", checkHeader);
+        finish("Android ยังส่งภาพหน้าจอไม่ได้ ให้ปลุกจอโทรศัพท์ แล้วกดเปิดจอสดอีกครั้ง");
+      }
+    }
+    adb.stdout.on("data", checkHeader);
     decode.stdin.on("error", () => {});
     adb.stdout.pipe(decode.stdin);
     let buffer = Buffer.alloc(0);
