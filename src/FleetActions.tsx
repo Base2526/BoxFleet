@@ -45,7 +45,7 @@ export function FleetActions({ snapshot, selected, send, message }: Props) {
                 key={d.id}
                 className="button"
                 onClick={() =>
-                  run(() => window.boxPhone.linkRoutes(selected, d.id))
+                  run(() => window.boxFleet.linkRoutes(selected, d.id))
                 }
               >
                 {d.source} · {d.providerName || d.serial}
@@ -111,7 +111,7 @@ export function FleetActions({ snapshot, selected, send, message }: Props) {
                 "จับภาพเครื่องต่อไปนี้?\n" + targets.map(label).join("\n"),
               )
             ) {
-              const result = await window.boxPhone.captureMany(selected);
+              const result = await window.boxFleet.captureMany(selected);
               if (result) message(result.join("\n"));
             }
           })
@@ -139,7 +139,7 @@ export function FleetActions({ snapshot, selected, send, message }: Props) {
           run(async () => {
             if (!confirm("แก้ข้อมูล " + targets.map(label).join("\n"))) return;
             for (const d of targets)
-              await window.boxPhone.setDevice({
+              await window.boxFleet.setDevice({
                 id: d.id,
                 ...(group ? { groupId: group } : {}),
                 ...(tag
@@ -189,7 +189,7 @@ export function FleetActions({ snapshot, selected, send, message }: Props) {
                   "ยืนยันว่าเป็นโทรศัพท์เครื่องเดิม? ตรวจ serial โฮสต์ และช่องก่อนจับคู่",
                 )
               )
-                await window.boxPhone.reconcile(old, next);
+                await window.boxFleet.reconcile(old, next);
             })
           }
         >

@@ -1,6 +1,6 @@
 const { contextBridge, ipcRenderer } = require("electron");
-contextBridge.exposeInMainWorld("detachedPhone", {
-  snapshot: () => ipcRenderer.invoke("box:detached-snapshot"),
-  media: (input) => ipcRenderer.invoke("box:detached-media", input),
-  action: (input) => ipcRenderer.invoke("box:detached-action", input),
+contextBridge.exposeInMainWorld("boxFleetDetached", {
+  snapshot: () => ipcRenderer.invoke("boxfleet:detached-snapshot"),
+  media: (input) => ipcRenderer.invoke("boxfleet:detached-media", input),
+  action: (input) => ipcRenderer.invoke("boxfleet:detached-action", input),
 });

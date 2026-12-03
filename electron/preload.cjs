@@ -1,7 +1,7 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
-const invoke = (name, payload) => ipcRenderer.invoke(`box:${name}`, payload);
-contextBridge.exposeInMainWorld("boxPhone", {
+const invoke = (name, payload) => ipcRenderer.invoke(`boxfleet:${name}`, payload);
+contextBridge.exposeInMainWorld("boxFleet", {
   linkRoutes: (ids, primary) => invoke("link-routes", { ids, primary }),
   selectRoute: (id, independent = false) =>
     invoke("select-route", { id, independent }),
@@ -17,8 +17,8 @@ contextBridge.exposeInMainWorld("boxPhone", {
   logout: () => invoke("logout"),
   onLocked: (cb) => {
     const handler = () => cb();
-    ipcRenderer.on("box:locked", handler);
-    return () => ipcRenderer.off("box:locked", handler);
+    ipcRenderer.on("boxfleet:locked", handler);
+    return () => ipcRenderer.off("boxfleet:locked", handler);
   },
   wireless: (input) => invoke("wireless", input),
   helperInstall: (id) => invoke("helper-install", id),
@@ -66,9 +66,10 @@ contextBridge.exposeInMainWorld("boxPhone", {
   exportData: () => invoke("export-data"),
   importData: () => invoke("import-data"),
   diagnostics: () => invoke("diagnostics"),
+  exportDiagnosticLog: (hours) => invoke("export-diagnostic-log", hours),
   onUpdate: (callback) => {
     const listener = (_event, payload) => callback(payload);
-    ipcRenderer.on("box:update", listener);
-    return () => ipcRenderer.removeListener("box:update", listener);
+    ipcRenderer.on("boxfleet:update", listener);
+    return () => ipcRenderer.removeListener("boxfleet:update", listener);
   },
 });

@@ -15,14 +15,14 @@ async function main() {
         args: ["--user-data-dir=" + profile],
         env: {
           ...process.env,
-          BOX_PHONE_SIMULATOR: String(count),
-          BOX_PHONE_ALL_READY: "0",
-          BOX_PHONE_SIM_FAULTS: "0",
+          BOXFLEET_SIMULATOR: String(count),
+          BOXFLEET_ALL_READY: "0",
+          BOXFLEET_SIM_FAULTS: "0",
         },
       });
       try {
         const w = await app.firstWindow();
-        await w.evaluate(() => window.boxPhone.refresh());
+        await w.evaluate(() => window.boxFleet.refresh());
         const filter = w.getByLabel("กรองสถานะ");
         assert.equal(await filter.inputValue(), "present");
         await w.waitForFunction(

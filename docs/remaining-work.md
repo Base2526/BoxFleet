@@ -1,10 +1,12 @@
-# งานที่ยังเปิดหลังเพิ่มฟีเจอร์ PhoneFarm ใน checkout 0.3.5
+# งานที่ยังเปิดสำหรับ BoxFleet 0.3.6
 
-สถานะด้านล่างอ้างซอร์ส 0.3.5 และ [ผล simulator ที่บันทึกไว้เมื่อ 2026-12-03](acceptance.md) ยังไม่ใช่การยืนยันกับฮาร์ดแวร์จริง ตารางฟีเจอร์และเกณฑ์ตรวจรับอยู่ใน [ตารางเทียบ PhoneFarm](phonefarm-parity.md)
+สถานะฟีเจอร์อ้างซอร์ส BoxFleet 0.3.6 และ [เกณฑ์ตรวจรับกับบันทึก Windows/simulator](acceptance.md) ผล Windows/simulator ที่บันทึกไว้ก่อนระบบ log วินิจฉัยล่าสุดเป็นหลักฐานย้อนหลัง หลักฐาน PhoneFarm รุ่น 0.3.5 ก็ยังคงเป็นบันทึกย้อนหลัง ไม่มีผลใดในตารางนี้เป็นการยืนยันกับฮาร์ดแวร์จริง ตารางฟีเจอร์และเกณฑ์ตรวจรับอยู่ใน [ตารางเทียบ PhoneFarm](phonefarm-parity.md)
 
 | งาน | สถานะปัจจุบัน | สิ่งที่ต้องตรวจ/ทำต่อ |
 | --- | --- | --- |
-| Android จริง | Unit 85 กรณีและ UI simulator 14 สถานการณ์ผ่าน | ทดสอบ app foreground, clear/uninstall/stop, ส่งไฟล์และ MediaStore บน Android หลายรุ่น โดยได้รับอนุญาตก่อนส่งคำสั่ง |
+| Android จริง | มี unit/integration tests และบันทึก UI simulator 14 สถานการณ์ของรอบก่อนเพิ่ม log | ทดสอบ app foreground, clear/uninstall/stop, ส่งไฟล์และ MediaStore บน Android หลายรุ่น โดยได้รับอนุญาตก่อนส่งคำสั่ง |
+| อัปเกรดชื่อแอป | BoxFleet คัดลอกโปรไฟล์เดิมเฉพาะครั้งแรก และ Windows installer คง GUID อัปเกรด | ตรวจการติดตั้งทับรุ่นเดิมบนเครื่องผู้ใช้จริง โดยไม่เปลี่ยนข้อมูลเดิม; โปรไฟล์ Mac และ Linux ยังต้องตรวจแยก |
+| Android helper | Desktop แสดงชื่อ BoxFleet Input แต่ APK ที่รวมยังใช้ชื่อและ package เดิม | ต้องมี signing key และเส้นทางอัปเดตที่ยืนยันได้ก่อนเปลี่ยน APK; ห้ามถือว่าป้ายชื่อ Android เปลี่ยนแล้ว |
 | ไฟล์รายช่องหลายไฟล์ | เสร็จฝั่งซอฟต์แวร์: 1–10 ไฟล์ต่อช่อง, preview/hash และผลรายขั้น | ตรวจสายหลุด/โฟลเดอร์ใหญ่/MediaStore บนโทรศัพท์จริง; บาง Android อาจไม่อนุญาต `content query` จึงขึ้น unknown |
 | Split APK/Agent/STF export | base/split ผ่าน Android local/Agent พร้อม hash/ขนาด, STF ปิด capability | ตรวจแอปที่มี split และสิทธิ์อ่าน APK จริงข้าม Agent; STF ไม่มีเส้นทางอ่านไฟล์ APK ที่เชื่อถือได้ จึงยังไม่รองรับ |
 | ADB key บอร์ดไร้จอ | UI เลือก RSA key นอกรีโปและ restart server หลังตรวจคิวว่าง | ตรวจ ACL และ public key provisioning บนบอร์ดจริง; UI นี้ใช้กับโฮสต์ Desktop local ส่วน Agent ต้องตั้ง key ที่โฮสต์นั้น |
@@ -12,6 +14,7 @@
 | Clipboard และ notification | คัดลอก/วางผ่าน Android keyevent และเปิด/ปิดแผงแจ้งเตือนผ่าน `cmd statusbar` | ยังไม่มีการอ่าน/กำหนดเนื้อหา clipboard หรือรายการ notification; Android ไม่มี ADB CLI ที่เสถียรสำหรับข้อมูลนี้ และคีย์ลงนามของ prebuilt helper ไม่อยู่ใน checkout จึงยังไม่เปลี่ยน APK โดยไม่มีเส้นทางอัปเดตที่ยืนยันได้ |
 | รายละเอียด UI เทียบ PhoneFarm | มีหน้าต่างควบคุมแยก, ตัวอัด Macro และ text action | ยังไม่มีหน้าต่างลอยทับแอปอื่นหรือ dock, F2 จบการอัด และการอ่าน clipboard คอมเพื่อวางตรง; ต้องออกแบบและทดสอบ UI ก่อนเพิ่ม |
 | สคริปต์/คำสั่งขั้นสูง | DSL/API จำกัดที่ทดสอบ deadline ก่อนขั้นถัดไป, 20 ขั้น, 8 KiB, concurrency และสิทธิ์ | คำสั่งที่ส่งแล้วอาจจบหลัง deadline; ไม่มี arbitrary JavaScript/shell โดยตั้งใจ ถ้าต้องเพิ่มคำสั่ง ให้เพิ่ม schema/capability/ผลลัพธ์ใน Coordinator และ provider รายคำสั่ง |
+| Log วินิจฉัย | มี JSON Lines แยกจาก audit/journal, export ตามช่วง, event ระดับฟีเจอร์/scheduler, หลักฐาน Agent ผ่าน loopback และ regression tests | ตรวจการส่งออกผ่าน UI Electron แบบครบเส้นทาง รวม Agent ออฟไลน์/เก่า, สิทธิ์และพื้นที่ log บน Windows/macOS/Linux, ประสิทธิภาพบนดิสก์ช้า และพฤติกรรม Agent/STF/โทรศัพท์จริงในระบบที่ได้รับอนุญาต; จำนวนเหตุการณ์ที่ถูกหมุนก่อนเปิดแอปรอบนี้นับย้อนหลังไม่ได้ |
 
 [ตารางเทียบฟีเจอร์](phonefarm-parity.md) · [ผลตรวจรอบนี้](acceptance.md)
 

@@ -1,6 +1,6 @@
 {
-  "name": "box-phone-desktop",
-  "version": "0.3.5",
+  "name": "boxfleet",
+  "version": "0.3.6",
   "private": true,
   "description": "Android phone farm desktop manager",
   "main": "electron/main.cjs",
@@ -13,6 +13,7 @@
     "benchmark": "node scripts/benchmark.cjs",
     "package:mac": "npm run build && electron-builder --mac",
     "package:win": "npm run build && electron-builder --win",
+    "icons": "node scripts/generate-icon.cjs",
     "lint": "eslint .",
     "typecheck": "tsc -b",
     "acceptance": "node scripts/acceptance.cjs"
@@ -29,6 +30,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@resvg/resvg-js": "^2.6.2",
     "@types/node": "^24.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
@@ -45,12 +47,13 @@
     "wait-on": "^8.0.0"
   },
   "build": {
-    "appId": "com.boxphone.desktop",
-    "productName": "Box Phone Desktop",
+    "appId": "com.boxfleet.desktop",
+    "productName": "BoxFleet",
     "directories": {
       "output": "release"
     },
     "files": [
+      "assets/**/*",
       "dist/**/*",
       "electron/**/*",
       "backend/**/*",
@@ -60,7 +63,11 @@
       "target": "dmg"
     },
     "win": {
-      "target": "nsis"
+      "target": "nsis",
+      "icon": "assets/boxfleet-icon.ico"
+    },
+    "nsis": {
+      "guid": "39fe8a21-1358-586c-9f1b-2c46c01eb379"
     },
     "extraResources": [
       {

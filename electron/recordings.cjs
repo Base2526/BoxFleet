@@ -3,9 +3,10 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 function registerRecordings(bind, dialog, getWindow, coordinator) {
   const files = new Map();
-  bind("video-file", async ({ op, id, bytes, deviceId }) => {
+  bind("video-file", async ({ op, id, bytes, deviceId }, _correlationId, advance) => {
     if (op === "open") {
       const d = coordinator.resolveDevice(deviceId);
+      advance("selection");
       const result = await dialog.showSaveDialog(getWindow(), {
         defaultPath: path.join(
           coordinator.store.data.settings.downloadDir || "",
@@ -14,6 +15,7 @@ function registerRecordings(bind, dialog, getWindow, coordinator) {
         filters: [{ name: "WebM", extensions: ["webm"] }],
       });
       if (result.canceled) return null;
+      advance("storage");
       const id = crypto.randomUUID(),
         temp = result.filePath + "." + id + ".partial";
       files.set(id, {
@@ -35,6 +37,7 @@ function registerRecordings(bind, dialog, getWindow, coordinator) {
         throw e;
       }
     } else if (op === "finish") {
+      advance("storage");
       files.delete(id);
       await item.file.close();
       if (item.failed)

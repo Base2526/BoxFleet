@@ -1,4 +1,4 @@
-# เทียบความสามารถกับ PhoneFarm Box Software
+# เทียบความสามารถ BoxFleet กับ PhoneFarm Box Software
 
 ตรวจจากซอร์สใน checkout นี้ ไม่ใช่การรับรองการทำงานบนโทรศัพท์จริง หน้าอ้างอิงคือ [PhoneFarm Box Software](https://phonefarm.org/learn/phone-farm-box-software/) และ [รายการฟีเจอร์](https://phonefarm.org/#features) สถาปัตยกรรมยังเป็น Electron → Coordinator → ADB/Agent/STF
 

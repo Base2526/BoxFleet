@@ -13,7 +13,7 @@ const exe =
   path.resolve(
     "release/" +
       version +
-      "/mac-arm64/Box Phone Desktop.app/Contents/MacOS/Box Phone Desktop",
+      "/mac-arm64/BoxFleet Desktop.app/Contents/MacOS/BoxFleet Desktop",
   );
 (async () => {
   let records = [];
@@ -22,9 +22,9 @@ const exe =
     const env = { ...process.env };
     if (!real)
       Object.assign(env, {
-        BOX_PHONE_SIMULATOR: String(n),
-        BOX_PHONE_ALL_READY: "1",
-        BOX_PHONE_SIM_FAULTS: "0",
+        BOXFLEET_SIMULATOR: String(n),
+        BOXFLEET_ALL_READY: "1",
+        BOXFLEET_SIM_FAULTS: "0",
       });
     let app = await _electron.launch({
       executablePath: exe,
@@ -34,7 +34,7 @@ const exe =
     try {
       const w = await app.firstWindow();
       w.setDefaultTimeout(real ? 30000 : 12000);
-      await w.evaluate(() => window.boxPhone.refresh());
+      await w.evaluate(() => window.boxFleet.refresh());
       const cards = w.locator(".phone-card");
       if (!real)
         await w.waitForFunction(
@@ -152,7 +152,7 @@ const exe =
         await w.getByRole("button", { name: "กลับจอรวม" }).click();
         await cards.nth(1).locator(".screen-button").click();
         await w.waitForFunction(async () =>
-          (await window.boxPhone.snapshot()).audit.some(
+          (await window.boxFleet.snapshot()).audit.some(
             (e) => e.type === "back" && e.state === "failed",
           ),
         );
@@ -207,7 +207,7 @@ const exe =
             );
           };
         });
-        await w.evaluate(() => window.boxPhone.refresh());
+        await w.evaluate(() => window.boxFleet.refresh());
         await w
           .locator(".batch-panel")
           .getByText("ออฟไลน์ 1 เครื่อง")
@@ -221,7 +221,7 @@ const exe =
           .getByRole("button", { name: "Home", exact: true })
           .click();
         await w.waitForFunction(async () => {
-          const job = (await window.boxPhone.snapshot()).jobs[0];
+          const job = (await window.boxFleet.snapshot()).jobs[0];
           return (
             job?.targets.some((d) => d.state === "failed") &&
             job.targets.some((d) => d.state === "succeeded")

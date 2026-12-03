@@ -4,6 +4,7 @@ const exec = promisify(execFile);
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
+const { env } = require("./env.cjs");
 
 function usbId(value) {
   return typeof value === "string"
@@ -76,7 +77,7 @@ class AppleProvider {
     sessions = {},
     run = exec,
     presence = readPresence,
-    simulatorSet = process.env.BOX_PHONE_SIMSET,
+    simulatorSet = env("SIMSET"),
   } = {}) {
     this.sessions = sessions;
     this.run = run;

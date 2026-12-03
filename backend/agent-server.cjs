@@ -2,30 +2,37 @@ const http = require("node:http");
 const https = require("node:https");
 const fs = require("node:fs");
 const crypto = require("node:crypto");
+const os = require("node:os");
+const path = require("node:path");
+const { DiagnosticLog } = require("./diagnostic-log.cjs");
 const { DeviceAgent } = require("./core.cjs");
 const { SimProvider } = require("./providers.cjs");
+const { env } = require("./env.cjs");
 
-const token = process.env.BOX_PHONE_AGENT_TOKEN;
-const certFile = process.env.BOX_PHONE_TLS_CERT;
-const keyFile = process.env.BOX_PHONE_TLS_KEY;
-const bind = process.env.BOX_PHONE_AGENT_BIND || "127.0.0.1";
-const port = Number(process.env.BOX_PHONE_AGENT_PORT || 4777);
+const token = env("AGENT_TOKEN");
+const certFile = env("TLS_CERT");
+const keyFile = env("TLS_KEY");
+const bind = env("AGENT_BIND") || "127.0.0.1";
+const port = Number(env("AGENT_PORT") || 4777);
 if (!token || token.length < 16)
   throw new Error(
-    "Set BOX_PHONE_AGENT_TOKEN to a random value of at least 16 characters",
+    "Set BOXFLEET_AGENT_TOKEN to a random value of at least 16 characters",
   );
 if (bind !== "127.0.0.1" && (!certFile || !keyFile))
   throw new Error(
-    "LAN binding requires BOX_PHONE_TLS_CERT and BOX_PHONE_TLS_KEY",
+    "LAN binding requires BOXFLEET_TLS_CERT and BOXFLEET_TLS_KEY",
   );
 if (!Number.isInteger(port) || port < 0 || port > 65535)
   throw new Error("Invalid agent port");
 
 const provider = require("./fleet.cjs").createProvider();
 const agent = new DeviceAgent({
-  hostId: process.env.BOX_PHONE_HOST_ID || "agent",
+  hostId: env("HOST_ID") || "agent",
   provider,
 });
+const agentLog = new DiagnosticLog(env("AGENT_LOG_DIR") || path.join(os.homedir(), ".boxfleet-agent"));
+if (agentLog.beginRun()) agentLog.record("AGENT_PREVIOUS_RUN_INCOMPLETE", { outcome: "interrupted", reasonCode: "unknown" });
+agentLog.record("AGENT_STARTED", { outcome: "started", hostId: agent.hostId });
 let exportBusy = false;
 agent.start();
 
@@ -54,16 +61,26 @@ async function body(request) {
 }
 require("./transfer.cjs").reapTransfers();
 const handler = async (request, response) => {
-  let correlationId;
+  let correlationId, feature, featureStage = "validation";
   const log = (event) => {
-    if (correlationId)
-      process.stdout.write(
-        JSON.stringify({ at: new Date(), correlationId, event }) + "\n",
-      );
+    if (correlationId) agentLog.record("AGENT_ACTION", { correlationId, hostId: agent.hostId,
+      feature: "agent_action", outcome: event === "action-received" ? "started" :
+        event === "action-completed" ? "succeeded" : event === "action-unknown" ? "unknown" : "failed" });
+  };
+  const logFeature = (outcome) => {
+    if (feature) agentLog.record("AGENT_FEATURE", { feature, outcome,
+      stage: outcome === "succeeded" ? "completed" : featureStage,
+      correlationId, hostId: agent.hostId });
   };
   if (!authorized(request.headers.authorization))
     return json(response, 401, { error: "Unauthorized" });
   try {
+    if (request.method === "GET" && request.url?.startsWith("/v1/diagnostic?")) {
+      const url = new URL(request.url, "http://127.0.0.1");
+      const hours = Number(url.searchParams.get("hours"));
+      if (![24, 168, 336].includes(hours)) return json(response, 400, { error: "Invalid diagnostic range" });
+      return json(response, 200, await agentLog.export(hours, 500));
+    }
     if (request.method === "GET" && request.url === "/v1/health")
       return json(response, 200, {
         ok: true,
@@ -75,6 +92,7 @@ const handler = async (request, response) => {
       return json(response, 200, {
         protocol: 2,
         mediaBinding: 1,
+        diagnosticStatus: agentLog.status(),
         metrics: {
           ...require("./metrics.cjs").metrics(),
           ...require("./resources.cjs").resources(),
@@ -84,16 +102,22 @@ const handler = async (request, response) => {
           ? { ...device, capabilities: [...(device.capabilities || []), "fps-60"] } : device),
         lastError: agent.lastError,
       });
-    if (request.url === "/v1/wireless" && provider instanceof SimProvider)
-      throw Error("Agent อยู่ในโหมดจำลอง");
-    if (request.method === "POST" && request.url === "/v1/wireless")
-      return json(
-        response,
-        200,
-        await require("./wireless.cjs").wireless(await body(request)),
-      );
+    if (request.method === "POST" && request.url === "/v1/wireless") {
+      const input = await body(request);
+      feature = input.mode === "pair" ? "wireless_pair" : input.mode === "connect" ? "wireless_connect" : null;
+      correlationId = feature ? input.correlationId : undefined;
+      logFeature("started");
+      if (provider instanceof SimProvider) throw Error("Agent อยู่ในโหมดจำลอง");
+      featureStage = "dispatch";
+      const result = await require("./wireless.cjs").wireless(input);
+      logFeature("succeeded");
+      return json(response, 200, result);
+    }
     if (request.method === "POST" && request.url === "/v1/media") {
       const m = await body(request);
+      feature = m.op === "open" ? "live_open" : m.op === "stop" ? "live_stop" : null;
+      correlationId = feature ? m.correlationId : undefined;
+      logFeature("started");
       if (m.op === "probe60")
         return json(response, 200, await agent.media.probe60(m.serial, m.connectionId, m.transportId));
       if (m.op === "read")
@@ -101,14 +125,15 @@ const handler = async (request, response) => {
       if (m.op === "open") {
         if (!m.connectionId || !m.transportId)
           throw Error("อัปเดต Coordinator เพื่อยืนยันการเชื่อมต่อของจอ");
-        return json(
-          response,
-          200,
-          agent.media.open(m.serial, m.profile, m.connectionId, m.transportId),
-        );
+        featureStage = "dispatch";
+        const session = agent.media.open(m.serial, m.profile, m.connectionId, m.transportId);
+        logFeature("succeeded");
+        return json(response, 200, session);
       }
       if (m.op === "stop") {
+        featureStage = "dispatch";
         agent.media.stop(m.id);
+        logFeature("succeeded");
         return json(response, 200, {});
       }
     }
@@ -158,7 +183,8 @@ const handler = async (request, response) => {
     }
     return json(response, 404, { error: "Not found" });
   } catch (error) {
-    log(error.unknown ? "action-unknown" : "action-failed");
+    if (feature) logFeature(error.unknown ? "unknown" : "failed");
+    else log(error.unknown ? "action-unknown" : "action-failed");
     return json(response, 400, {
       correlationId,
       error: error.message,
@@ -175,11 +201,13 @@ const server =
     : http.createServer(handler);
 server.listen(port, bind, () =>
   process.stdout.write(
-    `Box Phone agent listening on ${certFile ? "https" : "http"}://${bind}:${server.address().port}\n`,
+    `BoxFleet agent listening on ${certFile ? "https" : "http"}://${bind}:${server.address().port}\n`,
   ),
 );
 for (const signal of ["SIGINT", "SIGTERM"])
   process.on(signal, () => {
+    agentLog.record("AGENT_STOPPED", { outcome: "stopped", hostId: agent.hostId });
+    agentLog.close().finally(() => agentLog.finishRun());
     agent.close();
     server.close();
   });

@@ -14,9 +14,11 @@ test("HTTPS operator API refuses viewer input, expires tokens and enforces reser
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "box-tls-")),
     key = path.join(dir, "key"),
     cert = path.join(dir, "cert");
+  const diagnosticEvents = [];
   const c = new Coordinator({
     store: new JsonStore(path.join(dir, "store")),
     agent: new DeviceAgent({ provider: new SimProvider(1) }),
+    diagnosticLog: { record: (code, data) => diagnosticEvents.push({ code, data }) },
   });
   let server;
   try {
@@ -94,6 +96,12 @@ test("HTTPS operator API refuses viewer input, expires tokens and enforces reser
       await new Promise((r) => setTimeout(r, 10));
     assert.equal(c.store.data.jobs[0].actor, "operator");
     assert.equal(c.store.data.jobs[0].state, "completed");
+    assert(diagnosticEvents.some((entry) => entry.code === "OPERATOR_FEATURE" &&
+      entry.data.feature === "operator_reserve" && entry.data.outcome === "succeeded"));
+    assert(diagnosticEvents.some((entry) => entry.code === "OPERATOR_FEATURE" &&
+      entry.data.feature === "operator_batch" && entry.data.outcome === "failed" && entry.data.stage === "validation"));
+    assert(diagnosticEvents.some((entry) => entry.code === "OPERATOR_FEATURE" &&
+      entry.data.feature === "operator_batch" && entry.data.outcome === "succeeded"));
   } finally {
     server?.close();
     c.close();

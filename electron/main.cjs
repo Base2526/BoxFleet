@@ -3,11 +3,37 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { JsonStore } = require("../backend/store.cjs");
 const { DeviceAgent, Coordinator } = require("../backend/core.cjs");
+const { env } = require("../backend/env.cjs");
+const { migrateProfile, CURRENT_FILE } = require("./profile.cjs");
+const { DiagnosticLog } = require("../backend/diagnostic-log.cjs");
+const appIcon = path.join(__dirname, "..", "assets", "boxfleet-icon.png");
 
-let coordinator, operatorServer, closeVideos;
+let coordinator, operatorServer, closeVideos, diagnosticLog;
 let window, desktopSession;
 const detachedWindows = new Map();
 const docsUrl = "https://github.com/Genymobile/scrcpy";
+function log(code, data) { try { diagnosticLog?.record(code, data); } catch { /* Best effort. */ } }
+function featureFor(name, payload) {
+  const fixed = { reserve: payload?.minutes === 0 ? "release" : "reservation",
+    "login-stf": "stf_login", "start-recording": "recording_start", "stop-recording": "recording_stop",
+    "export-data": "backup_export", "import-data": "backup_import", "restore-previous": "backup_restore",
+    "select-adb-key": "adb_key" };
+  if (Object.hasOwn(fixed, name)) return fixed[name];
+  if (name === "wireless") return payload?.mode === "pair" ? "wireless_pair" : payload?.mode === "connect" ? "wireless_connect" : null;
+  if (name === "video-file") return payload?.op === "open" ? "video_open" : payload?.op === "finish" ? "video_finish" : null;
+  return null;
+}
+function watchRenderer(win, source) {
+  let windowStart = Date.now(), errors = 0;
+  const report = (reasonCode) => {
+    if (Date.now() - windowStart > 60000) { windowStart = Date.now(); errors = 0; }
+    if (++errors <= 10) log(source === "detached" ? "DETACHED_ERROR" : "RENDERER_ERROR", { outcome: "failed", reasonCode });
+  };
+  win.webContents.on("render-process-gone", () => report("process"));
+  win.webContents.on("console-message", (_event, details) => {
+    if (details?.level === "error" || details?.level === 3) report("renderer");
+  });
+}
 
 function createWindow() {
   window = new BrowserWindow({
@@ -16,6 +42,7 @@ function createWindow() {
     minWidth: 920,
     minHeight: 650,
     backgroundColor: "#0c1524",
+    icon: appIcon,
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
@@ -23,6 +50,7 @@ function createWindow() {
       sandbox: true,
     },
   });
+  watchRenderer(window, "renderer");
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (url === docsUrl) shell.openExternal(url);
     return { action: "deny" };
@@ -71,19 +99,22 @@ function authorized() {
   return !coordinator.accounts || desktopSession?.expires > Date.now();
 }
 function bind(name, fn) {
-  ipcMain.handle("box:" + name, async (event, payload) => {
+  ipcMain.handle("boxfleet:" + name, async (event, payload) => {
     if (
       !window ||
       event.sender !== window.webContents ||
       event.senderFrame !== window.webContents.mainFrame
-    )
+    ) {
+      log("ACCESS_DENIED", { outcome: "denied", reasonCode: "session" });
       throw Error("หน้าต่างไม่ตรงกับ session");
+    }
     if (name === "session")
       return {
         required: !authorized(),
         role: desktopSession?.role || (!coordinator.accounts ? "admin" : null),
       };
     if (name === "login") {
+      try {
       const nextSession = require("../backend/access.cjs").authenticate(
         "Bearer " + payload,
         coordinator.accounts || [],
@@ -94,7 +125,9 @@ function bind(name, fn) {
         await coordinator.endActor(desktopSession.id);
       }
       desktopSession = nextSession;
+      log("AUTH_LOGIN", { outcome: "succeeded", actorId: desktopSession.id });
       return { role: desktopSession.role };
+      } catch (error) { log("AUTH_LOGIN", { outcome: "failed", reasonCode: "session" }); throw error; }
     }
     if (name === "logout") {
       const old = desktopSession;
@@ -104,10 +137,22 @@ function bind(name, fn) {
         old.revoked = true;
         await coordinator.endActor(old.id);
       }
+      log("AUTH_LOGOUT", { outcome: "succeeded", actorId: old?.id || "desktop" });
       return;
     }
-    if (!authorized()) throw Error("กรุณาเข้าสู่ระบบ");
-    return coordinator.access.context.run(desktopSession, () => {
+    if (!authorized()) { log("ACCESS_DENIED", { outcome: "denied", reasonCode: "session" });
+      const feature = featureFor(name, payload);
+      if (feature) log("FEATURE_RESULT", { feature, source: "main", stage: "authorization", outcome: "denied", reasonCode: "session" });
+      throw Error("กรุณาเข้าสู่ระบบ"); }
+    return coordinator.access.context.run(desktopSession, async () => {
+      const feature = featureFor(name, payload);
+      const featureContext = { feature, source: "main", actorId: desktopSession?.id || "desktop",
+        correlationId: feature ? require("node:crypto").randomUUID() : undefined,
+        deviceId: name === "reserve" ? payload?.id : ["start-recording", "stop-recording"].includes(name) ? payload : undefined,
+        hostId: name === "login-stf" ? payload : name === "wireless" ? payload?.hostId : undefined };
+      let featureStage = "validation";
+      const advance = (stage) => { featureStage = stage; };
+      try {
       coordinator.access.require(
         viewerOps.has(name)
           ? "viewer"
@@ -115,23 +160,61 @@ function bind(name, fn) {
             ? "operator"
             : "admin",
       );
-      return fn(payload);
+      } catch (error) { log("ACCESS_DENIED", { outcome: "denied", actorId: desktopSession?.id || "desktop", reasonCode: "permission" });
+        if (feature) log("FEATURE_RESULT", { ...featureContext, stage: "authorization", outcome: "denied", reasonCode: "permission" });
+        throw error; }
+      try {
+        const result = await fn(payload, featureContext.correlationId, advance);
+        if (feature && name !== "reserve") log("FEATURE_RESULT", { ...featureContext,
+          outcome: result === false || result === null ? "cancelled" : "succeeded",
+          stage: result === false || result === null ? featureStage : "completed",
+          ...(result === false || result === null ? { reasonCode: "user_cancelled" } : {}) });
+        return result;
+      } catch (error) {
+        if (feature && name !== "reserve") log("FEATURE_RESULT", { ...featureContext, stage: featureStage,
+          outcome: "failed", reasonCode: "unknown" });
+        if (name === "preview" || name === "batch")
+          log("REQUEST_REJECTED", { outcome: "failed", reasonCode: "unknown", actionType: payload?.action?.type });
+        if (name === "add-host" || name === "reauth-host")
+          log("HOST_CONNECTION", { outcome: "failed", reasonCode: "unknown", hostKind: payload?.kind });
+        throw error;
+      }
     });
   });
 }
 
 app.whenReady().then(() => {
-  const store = new JsonStore(
-    path.join(app.getPath("userData"), "box-phone-data.json"),
-  );
+  app.setAppUserModelId("com.boxfleet.desktop");
+  const userData = app.getPath("userData");
+  diagnosticLog = new DiagnosticLog(userData);
+  if (diagnosticLog.beginRun()) log("PREVIOUS_RUN_INCOMPLETE", { outcome: "interrupted", reasonCode: "unknown" });
+  log("APP_STARTED", { outcome: "started", appVersion: app.getVersion() });
+  try {
+    if (migrateProfile(userData)) log("PROFILE_MIGRATED", { outcome: "succeeded" });
+  } catch {
+    log("PROFILE_MIGRATION_FAILED", { outcome: "failed", reasonCode: "storage" });
+    dialog.showErrorBox("BoxFleet", "ย้ายข้อมูลจากรุ่นเดิมไม่สำเร็จ กรุณาปิดแอปรุ่นเดิม ตรวจสิทธิ์ไฟล์ แล้วเปิด BoxFleet อีกครั้ง");
+    app.quit();
+    return;
+  }
+  let store;
+  try { store = new JsonStore(path.join(userData, CURRENT_FILE)); }
+  catch {
+    log("STORE_OPEN_FAILED", { outcome: "failed", reasonCode: "storage" });
+    dialog.showErrorBox("BoxFleet", "เปิดข้อมูลหลักไม่สำเร็จ กรุณาตรวจสิทธิ์ไฟล์และข้อมูลสำรอง");
+    app.quit();
+    return;
+  }
+  store.diagnosticLog = diagnosticLog;
   const provider = require("../backend/fleet.cjs").createProvider();
   coordinator = new Coordinator({
     store,
     agent: new DeviceAgent({ provider }),
+    diagnosticLog,
   });
   operatorServer = require("../backend/operator.cjs").startOperator(
     coordinator,
-    process.env.BOX_PHONE_OPERATOR_CONFIG,
+    env("OPERATOR_CONFIG"),
   );
 
   bind("confirm-new", (id) => coordinator.confirmNew(id));
@@ -178,10 +261,11 @@ app.whenReady().then(() => {
   bind("test-stf", async (input) => ({
     count: (await coordinator.testStf(input)).count,
   }));
-  bind("login-stf", async (id) => {
+  bind("login-stf", async (id, _correlationId, advance) => {
     const client = coordinator.stf.get(id),
       actor = desktopSession;
     if (!client) throw Error("เชื่อมต่อ STF ด้วย token ก่อน");
+    advance("session");
     await require("./stf-login.cjs").loginStf(
       window,
       client,
@@ -207,12 +291,12 @@ app.whenReady().then(() => {
         if (window && !window.isDestroyed()) {
           if (authorized())
             window.webContents.send(
-              "box:update",
+              "boxfleet:update",
               coordinator.access.context.run(desktopSession, () =>
                 coordinator.snapshot(),
               ),
             );
-          else window.webContents.send("box:locked");
+          else window.webContents.send("boxfleet:locked");
         }
       }, 100);
   });
@@ -231,11 +315,11 @@ app.whenReady().then(() => {
       return operation(entry, current);
     });
   }
-  ipcMain.handle("box:detached-snapshot", (event) => detachedRequest(event, (entry, device) => ({
+  ipcMain.handle("boxfleet:detached-snapshot", (event) => detachedRequest(event, (entry, device) => ({
     id: entry.deviceId, name: device.name || device.serial,
     capabilities: device.capabilities || [],
   })));
-  ipcMain.handle("box:detached-media", (event, input) => detachedRequest(event, async (entry) => {
+  ipcMain.handle("boxfleet:detached-media", (event, input) => detachedRequest(event, async (entry) => {
     if (input?.op === "open") {
       const result = await coordinator.media({ op: "open", deviceId: entry.deviceId,
         connectionId: entry.connectionId, boxSession: entry.boxSession, profile: input.profile });
@@ -247,7 +331,7 @@ app.whenReady().then(() => {
     if (input.op === "stop") entry.handles.delete(input.handle);
     return coordinator.media(input);
   }));
-  ipcMain.handle("box:detached-action", (event, action) => detachedRequest(event, (entry, device) => {
+  ipcMain.handle("boxfleet:detached-action", (event, action) => detachedRequest(event, (entry, device) => {
     require("../backend/detached.cjs").checkAction(action, device.capabilities);
     return coordinator.action(entry.deviceId, action, { connectionId: entry.connectionId,
       transportId: entry.transportId, boxSession: entry.boxSession });
@@ -262,8 +346,9 @@ app.whenReady().then(() => {
       entry.connectionId === device.connectionId && entry.actorId === coordinator.access.actor().id);
     if (existing) { existing.win.focus(); return true; }
     const win = new BrowserWindow({ width: 520, height: 920, minWidth: 320, minHeight: 500,
-      backgroundColor: "#0c1524", webPreferences: { preload: path.join(__dirname, "detached-preload.cjs"),
+      backgroundColor: "#0c1524", icon: appIcon, webPreferences: { preload: path.join(__dirname, "detached-preload.cjs"),
         contextIsolation: true, nodeIntegration: false, sandbox: true } });
+    watchRenderer(win, "detached");
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.webContents.on("will-navigate", (event) => event.preventDefault());
     const entry = { win, deviceId, connectionId: device.connectionId,
@@ -280,23 +365,29 @@ app.whenReady().then(() => {
     win.loadFile(path.join(__dirname, "detached.html"));
     return true;
   });
-  bind("wireless", (input) => {
+  bind("wireless", (input, correlationId, advance) => {
     if (input.hostId === "local" && provider.tools.adb === "simulator")
       throw Error("จับคู่ Wi-Fi ได้ในโหมดอุปกรณ์จริง");
-    if (input.hostId === "local")
+    if (input.hostId === "local") {
+      advance("dispatch");
       return require("../backend/wireless.cjs").wireless(input);
+    }
     const host = store.data.hosts.find((h) => h.id === input.hostId);
     if (!host) throw Error("ไม่พบโฮสต์ที่เลือก");
-    return coordinator.requestHost(host, "POST", "/v1/wireless", input);
+    advance("dispatch");
+    return coordinator.requestHost(host, "POST", "/v1/wireless", { ...input, correlationId });
   });
-  bind("restore-previous", async () => {
+  bind("restore-previous", async (_payload, _correlationId, advance) => {
     const file = store.file + ".previous";
     if (!fs.existsSync(file)) throw Error("ยังไม่มีสำเนาก่อนนำเข้า");
+    advance("storage");
     store.import(JSON.parse(fs.readFileSync(file, "utf8")));
     coordinator.resetStf();
     coordinator.remoteTokens.clear();
     coordinator.remoteDevices.clear();
+    advance("refresh");
     await coordinator.refresh();
+    log("DATA_RESTORED", { outcome: "succeeded" });
   });
   bind("helper-install", (id) =>
     coordinator.action(id, {
@@ -370,12 +461,13 @@ app.whenReady().then(() => {
     fs.writeFileSync(result.filePath, Buffer.from(match[2], "base64"));
     return true;
   });
-  bind("start-recording", async (id) => {
+  bind("start-recording", async (id, _correlationId, advance) => {
     const device = coordinator.devices().find((item) => item.id === id);
     if (!device) throw new Error("Device not found");
     const label = (device.name || device.serial)
       .replace(/[^a-zA-Z0-9_-]/g, "_")
       .slice(0, 40);
+    advance("selection");
     const result = await dialog.showSaveDialog(window, {
       defaultPath: path.join(
         store.data.settings.downloadDir || "",
@@ -384,9 +476,10 @@ app.whenReady().then(() => {
       filters: [{ name: "MP4 video", extensions: ["mp4"] }],
     });
     if (result.canceled || !result.filePath) return false;
+    advance("dispatch");
     return coordinator.startRecording(id, result.filePath);
   });
-  bind("stop-recording", (id) => coordinator.stopRecording(id));
+  bind("stop-recording", (id, _correlationId, advance) => { advance("dispatch"); return coordinator.stopRecording(id); });
   bind("save-macro", (input) => coordinator.saveMacro(input));
   bind("run-macro", (input) => coordinator.runMacro(input));
   bind("save-script", (input) => coordinator.saveScript(input));
@@ -400,13 +493,15 @@ app.whenReady().then(() => {
   bind("reauth-host", (input) => coordinator.reauthHost(input));
   bind("remove-host", (id) => coordinator.removeHost(id));
   bind("set-settings", (input) => coordinator.setSettings(input));
-  bind("select-adb-key", async () => {
+  bind("select-adb-key", async (_payload, _correlationId, advance) => {
     coordinator.access.require("admin");
     if (coordinator.agent.provider instanceof require("../backend/providers.cjs").SimProvider)
       throw Error("โหมดจำลองไม่ใช้ ADB key");
     coordinator.assertAdbRestartSafe();
+    advance("selection");
     const choice = await dialog.showOpenDialog(window, { properties: ["openFile"], title: "เลือก ADB private key ที่ได้รับอนุญาต" });
     if (choice.canceled || !choice.filePaths[0]) return false;
+    advance("validation");
     const key = await require("../backend/adb-key.cjs").inspectKey(choice.filePaths[0]);
     const decision = await dialog.showMessageBox(window, {
       type: "warning", buttons: ["ยกเลิก", "เปลี่ยนกุญแจและรีสตาร์ต ADB"],
@@ -419,7 +514,9 @@ app.whenReady().then(() => {
       throw Error("ADB key เปลี่ยนหลังตรวจ กรุณาเลือกใหม่");
     coordinator.beginAdbRestart();
     try {
+      advance("dispatch");
       await require("../backend/adb-key.cjs").activateKey(key.file);
+      advance("refresh");
       await coordinator.refreshAfterAdbRestart();
     } finally { coordinator.adbRestarting = false; }
     return { fingerprint: key.fingerprint };
@@ -453,32 +550,41 @@ app.whenReady().then(() => {
     if (result.canceled || !result.filePaths[0]) return false;
     return coordinator.exportAppBundle(device.id, pkg, result.filePaths[0], connectionId);
   });
-  bind("export-data", async () => {
+  bind("export-data", async (_payload, _correlationId, advance) => {
+    advance("selection");
     const result = await dialog.showSaveDialog(window, {
-      defaultPath: "box-phone-backup.json",
+      defaultPath: "boxfleet-backup.json",
     });
     if (result.canceled || !result.filePath) return false;
+    advance("storage");
     fs.writeFileSync(result.filePath, JSON.stringify(store.export(), null, 2));
     return true;
   });
-  bind("import-data", async () => {
+  bind("import-data", async (_payload, _correlationId, advance) => {
+    advance("selection");
     const result = await dialog.showOpenDialog(window, {
-      filters: [{ name: "Box Phone backup", extensions: ["json"] }],
+      filters: [{ name: "BoxFleet backup", extensions: ["json"] }],
       properties: ["openFile"],
     });
     if (result.canceled) return false;
+    advance("validation");
     store.import(JSON.parse(fs.readFileSync(result.filePaths[0], "utf8")));
     coordinator.resetStf();
     coordinator.remoteTokens.clear();
     coordinator.remoteDevices.clear();
     coordinator.remoteErrors.clear();
     coordinator.lastDeviceStates.clear();
+    coordinator.lastDeviceConnections.clear();
+    coordinator.lastHostStates.clear();
+    advance("refresh");
     await coordinator.refresh();
+    log("DATA_IMPORTED", { outcome: "succeeded" });
     return true;
   });
   bind("diagnostics", async () => {
+    try {
     const result = await dialog.showSaveDialog(window, {
-      defaultPath: "box-phone-diagnostics.json",
+      defaultPath: "boxfleet-diagnostics.json",
     });
     if (result.canceled || !result.filePath) return false;
     const snapshot = coordinator.snapshot();
@@ -490,7 +596,62 @@ app.whenReady().then(() => {
         2,
       ),
     );
+    log("DIAGNOSTICS_EXPORTED", { outcome: "succeeded" });
     return true;
+    } catch (error) { log("DIAGNOSTICS_EXPORT_FAILED", { outcome: "failed", reasonCode: "storage" }); throw error; }
+  });
+  bind("export-diagnostic-log", async (hours) => {
+    if (![24, 168, 336].includes(hours)) throw Error("ช่วงเวลาวินิจฉัยไม่ถูกต้อง");
+    const result = await dialog.showSaveDialog(window, { defaultPath: "boxfleet-diagnostic-log.json",
+      filters: [{ name: "JSON", extensions: ["json"] }] });
+    if (result.canceled || !result.filePath) return false;
+    try {
+      const aliasSalt = require("node:crypto").randomBytes(32);
+      const bundle = await diagnosticLog.export(hours, 10000, aliasSalt);
+      const agents = store.data.hosts.filter((host) => host.kind !== "stf")
+        .sort((a, b) => Date.parse(coordinator.hostMetrics.get(b.id)?.lastSeen || "1970-01-01T00:00:00.000Z") -
+          Date.parse(coordinator.hostMetrics.get(a.id)?.lastSeen || "1970-01-01T00:00:00.000Z"));
+      const agentEvidence = new Array(agents.length);
+      const sourceAlias = (host) => require("node:crypto").createHmac("sha256", aliasSalt)
+        .update(`hostId:${diagnosticLog.storedIdentifier("hostId", host.id)}`).digest("hex").slice(0, 16);
+      let nextAgent = 0;
+      const includedAgents = Math.min(16, agents.length);
+      for (let index = includedAgents; index < agents.length; index++)
+        agentEvidence[index] = { sourceIndex: index, sourceAlias: sourceAlias(agents[index]),
+          status: "skipped", reasonCode: "validation" };
+      await Promise.all(Array.from({ length: Math.min(4, includedAgents) }, async () => {
+        while (nextAgent < includedAgents) {
+          const index = nextAgent++;
+          try {
+            const remote = await coordinator.requestHost(agents[index], "GET", `/v1/diagnostic?hours=${hours}`);
+            if (remote.schemaVersion !== 1 || !Array.isArray(remote.events)) throw Error("Invalid agent evidence");
+            agentEvidence[index] = { sourceIndex: index, sourceAlias: sourceAlias(agents[index]), status: "available",
+              schemaVersion: remote.schemaVersion, truncated: remote.truncated,
+              truncatedCount: remote.truncatedCount, lostEventsKnown: remote.lostEventsKnown,
+              events: remote.events.slice(-500).filter((row) => row && typeof row.at === "string" &&
+                /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d/.test(row.at) && !Number.isNaN(Date.parse(row.at)))
+                .map((row) => require("../backend/diagnostic-log.cjs").safeRecord(row.code, row, row.at))
+                .filter(Boolean).map((row) => {
+                  for (const key of ["deviceId", "hostId", "actorId", "connectionId", "sessionId"])
+                    if (row[key]) row[key] = require("node:crypto").createHmac("sha256", aliasSalt)
+                      .update(`${index}:${key}:${row[key]}`).digest("hex").slice(0, 16);
+                  return row;
+                }) };
+          } catch { agentEvidence[index] = { sourceIndex: index,
+            sourceAlias: sourceAlias(agents[index]), status: "unavailable", reasonCode: "unknown" }; }
+        }
+      }));
+      bundle.agentEvidence = agentEvidence;
+      bundle.agentSourcesTotal = agents.length;
+      bundle.agentSourcesSkipped = agents.length - includedAgents;
+      bundle.agentSourcesUnavailable = agentEvidence.filter((item) => item.status === "unavailable").length;
+      bundle.truncatedCount += agentEvidence.reduce((sum, item) => sum + (item.status === "available" && Number.isSafeInteger(item.truncatedCount) ? item.truncatedCount : 0), 0);
+      bundle.lostEventsKnown += agentEvidence.reduce((sum, item) => sum + (item.status === "available" && Number.isSafeInteger(item.lostEventsKnown) ? item.lostEventsKnown : 0), 0);
+      bundle.truncated ||= bundle.truncatedCount > 0 || bundle.agentSourcesSkipped > 0;
+      await fs.promises.writeFile(result.filePath, JSON.stringify(bundle, null, 2), { mode: 0o600 });
+      log("LOG_EXPORTED", { outcome: "succeeded", count: bundle.events.length });
+      return true;
+    } catch (error) { log("LOG_EXPORT_FAILED", { outcome: "failed", reasonCode: "storage" }); throw error; }
   });
   createWindow();
   coordinator.start();
@@ -499,10 +660,21 @@ app.whenReady().then(() => {
   });
 });
 
-app.on("before-quit", () => {
+let closingLog = false;
+app.on("before-quit", (event) => {
   closeVideos?.();
   operatorServer?.close();
   coordinator?.close();
+  if (diagnosticLog && !closingLog) {
+    event.preventDefault();
+    closingLog = true;
+    log("APP_STOPPED", { outcome: "stopped", appVersion: app.getVersion() });
+    diagnosticLog.close().finally(() => { diagnosticLog.finishRun(); app.quit(); });
+  }
+});
+process.on("uncaughtExceptionMonitor", () => {
+  log("PROCESS_ERROR", { outcome: "failed", reasonCode: "process" });
+  diagnosticLog?.drain(Infinity);
 });
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();

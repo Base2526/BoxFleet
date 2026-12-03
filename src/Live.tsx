@@ -54,10 +54,10 @@ export function Live({
     }
     if (!canvas.current) return;
     try {
-      const id = await window.boxPhone.videoFile({ op: "open", deviceId });
+      const id = await window.boxFleet.videoFile({ op: "open", deviceId });
       if (!id) return;
       if (closedView.current) {
-        await window.boxPhone.videoFile({ op: "finish", id });
+        await window.boxFleet.videoFile({ op: "finish", id });
         return;
       }
       const stream = canvas.current.captureStream(settings.fps || 10);
@@ -70,7 +70,7 @@ export function Live({
         if (e.data.size)
           writes = writes
             .then(async () => {
-              await window.boxPhone.videoFile({
+              await window.boxFleet.videoFile({
                 op: "append",
                 id,
                 bytes: new Uint8Array(await e.data.arrayBuffer()),
@@ -86,7 +86,7 @@ export function Live({
         stream.getTracks().forEach((t) => t.stop());
         await writes;
         try {
-          await window.boxPhone.videoFile({ op: "finish", id });
+          await window.boxFleet.videoFile({ op: "finish", id });
           setNote("บันทึกวิดีโอแล้ว");
         } catch (e) {
           setNote(String(e));
@@ -120,7 +120,7 @@ export function Live({
       sequence = 0;
     async function poll() {
       try {
-        const frame = await window.boxPhone.media({
+        const frame = await window.boxFleet.media({
           op: "read",
           handle,
           after: sequence,
@@ -150,7 +150,7 @@ export function Live({
     }
     async function open() {
       try {
-        const session = await window.boxPhone.media({
+        const session = await window.boxFleet.media({
           op: "open",
           deviceId,
           connectionId,
@@ -163,7 +163,7 @@ export function Live({
         });
         handle = session.handle;
         if (closed) {
-          await window.boxPhone.media({ op: "stop", handle });
+          await window.boxFleet.media({ op: "stop", handle });
           return;
         }
         await poll();
@@ -179,7 +179,7 @@ export function Live({
       closed = true;
 
       clearTimeout(timer);
-      if (handle) window.boxPhone.media({ op: "stop", handle }).catch(() => {});
+      if (handle) window.boxFleet.media({ op: "stop", handle }).catch(() => {});
     };
   }, [
     deviceId,

@@ -594,7 +594,7 @@ class Stf {
         !check.includes("th.boxphone.input/.ReceiveFile") &&
         !check.includes("th.boxphone.input/th.boxphone.input.ReceiveFile")
       )
-        throw Error("ติดตั้ง Box Phone Input รุ่นรองรับรับไฟล์ก่อน");
+        throw Error("ติดตั้ง BoxFleet Input รุ่นรองรับรับไฟล์ก่อน");
       const result = await shell(
         "am instrument -w -e name " +
           b64(name) +

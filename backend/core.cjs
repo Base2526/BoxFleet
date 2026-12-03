@@ -300,12 +300,13 @@ class DeviceAgent extends EventEmitter {
 }
 
 class Coordinator extends EventEmitter {
-  constructor({ store, agent, fetchImpl = fetch } = {}) {
+  constructor({ store, agent, fetchImpl = fetch, diagnosticLog } = {}) {
     super();
     if (!store || !agent)
       throw new Error("Coordinator needs a store and local agent");
     transfer.reapTransfers();
     this.store = store;
+    this.diagnosticLog = diagnosticLog;
     this.agent = agent;
     this.fetchImpl = fetchImpl;
     this.access = new (require("./access.cjs").Access)();
@@ -318,6 +319,8 @@ class Coordinator extends EventEmitter {
     this.remoteErrors = new Map();
     this.hostMetrics = new Map();
     this.lastDeviceStates = new Map();
+    this.lastDeviceConnections = new Map();
+    this.lastHostStates = new Map();
     this.jobCancels = new Set();
     this.jobPauses = new Map();
     this.slotPlans = new Map();
@@ -349,6 +352,9 @@ class Coordinator extends EventEmitter {
     this.agent.close();
     this.slotPlans.clear();
     this.resetStf();
+  }
+  log(code, data) {
+    try { this.diagnosticLog?.record(code, data); } catch { /* Do not change command outcomes. */ }
   }
   assertAdbRestartSafe() {
     this.access.require("admin");
@@ -458,9 +464,11 @@ class Coordinator extends EventEmitter {
       serials.get(d.serial).push(d);
     }
     for (const d of rows) {
+      // Saved offline rows and older Agents can still carry the former display label.
+      if (d.source === "Box Phone Agent") d.source = "BoxFleet Agent";
       d.source ||=
         d.hostId !== this.agent.hostId
-          ? "Box Phone Agent"
+          ? "BoxFleet Agent"
           : d.platform?.startsWith("iOS")
             ? "Apple บน Mac"
             : "ADB ในเครื่องนี้";
@@ -592,6 +600,7 @@ class Coordinator extends EventEmitter {
           id: this.agent.hostId,
           name: os.hostname(),
           state: this.agent.lastError ? "error" : "online",
+          logStatus: this.diagnosticLog?.status?.() || null,
           error: this.agent.lastError,
           lastSeen: this.agent.lastRefresh,
         },
@@ -609,6 +618,7 @@ class Coordinator extends EventEmitter {
       tools: this.agent.tools,
       settings: { ...this.store.data.settings, sharedMode: !!this.accounts },
       simulator: this.agent.provider instanceof SimProvider,
+      diagnosticStatus: this.diagnosticLog?.status?.() || null,
       metrics: {
         ...require("./metrics.cjs").metrics(),
         ...require("./resources.cjs").resources(),
@@ -618,6 +628,7 @@ class Coordinator extends EventEmitter {
   persistDevices() {
     for (const item of this.devices()) {
       const oldState = this.lastDeviceStates.get(item.id);
+      const oldConnection = this.lastDeviceConnections.get(item.id);
       if (oldState !== item.state) {
         this.store.data.deviceEvents.push({
           id: id(),
@@ -632,6 +643,10 @@ class Coordinator extends EventEmitter {
           this.store.data.deviceEvents.slice(-2000);
         this.lastDeviceStates.set(item.id, item.state);
       }
+      if (oldState !== item.state || (oldConnection && oldConnection !== item.connectionId))
+        this.log("DEVICE_STATE", { deviceId: item.id, hostId: item.hostId,
+          connectionId: item.connectionId, outcome: "changed" });
+      this.lastDeviceConnections.set(item.id, item.connectionId);
       if (item.state === "disconnected") continue;
       const saved = this.store.data.devices[item.id] || {};
       this.store.data.devices[item.id] = {
@@ -675,7 +690,7 @@ class Coordinator extends EventEmitter {
     return result.device;
   }
   async requestHost(host, method, pathname, body) {
-    if (!host || host.kind === "stf") throw Error("คำขอนี้ต้องใช้ Box Phone Agent");
+    if (!host || host.kind === "stf") throw Error("คำขอนี้ต้องใช้ BoxFleet Agent");
     const token = this.remoteTokens.get(host.id);
     if (!token)
       throw new Error(`กรอก token ของโฮสต์ ${host.name} เพื่อเชื่อมต่ออีกครั้ง`);
@@ -725,6 +740,12 @@ class Coordinator extends EventEmitter {
             mediaBinding: result.mediaBinding === 1,
             metrics: result.metrics,
             lastSeen: result.at,
+            logStatus: result.diagnosticStatus && typeof result.diagnosticStatus === "object" ? {
+              writable: result.diagnosticStatus.writable === true,
+              writeFailures: Number.isSafeInteger(result.diagnosticStatus.writeFailures) ? result.diagnosticStatus.writeFailures : 0,
+              queueDropped: Number.isSafeInteger(result.diagnosticStatus.queueDropped) ? result.diagnosticStatus.queueDropped : 0,
+              previousRunIncompleteObserved: result.diagnosticStatus.previousRunIncompleteObserved === true,
+            } : null,
           });
           const previous = this.remoteDevices.get(host.id) || [];
           this.remoteDevices.set(
@@ -737,8 +758,12 @@ class Coordinator extends EventEmitter {
             }),
           );
           this.remoteErrors.delete(host.id);
+          if (this.lastHostStates?.get(host.id) !== "online") this.log("HOST_CONNECTION", { hostId: host.id, hostKind: "agent", outcome: "online" });
+          this.lastHostStates.set(host.id, "online");
           this.persistDevices();
         } catch (error) {
+          if (this.lastHostStates?.get(host.id) !== "offline") this.log("HOST_CONNECTION", { hostId: host.id, hostKind: "agent", outcome: "offline", reasonCode: "connection" });
+          this.lastHostStates.set(host.id, "offline");
           this.remoteErrors.set(host.id, error.message);
           this.remoteDevices.set(
             host.id,
@@ -813,9 +838,13 @@ class Coordinator extends EventEmitter {
         this.remoteDevices.set(host.id, rows);
         this.hostMetrics.set(host.id, { lastSeen: new Date().toISOString() });
         this.remoteErrors.delete(host.id);
+        if (this.lastHostStates?.get(host.id) !== "online") this.log("HOST_CONNECTION", { hostId: host.id, hostKind: "stf", outcome: "online" });
+        this.lastHostStates.set(host.id, "online");
         this.persistDevices();
       } catch (e) {
         if (this.stf.get(host.id) !== client) return;
+        if (this.lastHostStates?.get(host.id) !== "offline") this.log("HOST_CONNECTION", { hostId: host.id, hostKind: "stf", outcome: "offline", reasonCode: "connection" });
+        this.lastHostStates.set(host.id, "offline");
         this.remoteErrors.set(host.id, e.message);
         if (client) {
           client.routes.clear();
@@ -852,6 +881,19 @@ class Coordinator extends EventEmitter {
     return { client, count: rows.filter((d) => d.platform !== "iOS").length };
   }
   async reserve(key, minutes) {
+    const feature = minutes === 0 ? "release" : "reservation";
+    const actorId = this.access.actor().id;
+    try {
+      const result = await this.reserveDevice(key, minutes);
+      this.log("FEATURE_RESULT", { feature, source: "coordinator", stage: "completed", outcome: "succeeded", deviceId: key, actorId });
+      return result;
+    } catch (error) {
+      this.log("FEATURE_RESULT", { feature, source: "coordinator", outcome: "failed", deviceId: key, actorId,
+        reasonCode: error?.unknown ? "connection" : "unknown" });
+      throw error;
+    }
+  }
+  async reserveDevice(key, minutes) {
     const d = this.resolveDevice(key);
     if (d.source !== "DeviceFarmer STF")
       return this.access.reserve(key, minutes);
@@ -900,6 +942,7 @@ class Coordinator extends EventEmitter {
       this.store.data.hosts.push(client.host);
       this.store.save();
       await this.pollHosts();
+      this.log("HOST_ADDED", { hostId: client.host.id, hostKind: "stf", outcome: "succeeded" });
       return client.host;
     }
     safeString(name, 80);
@@ -924,6 +967,7 @@ class Coordinator extends EventEmitter {
     this.store.data.hosts.push(host);
     this.store.save();
     await this.pollHosts();
+    this.log("HOST_ADDED", { hostId: host.id, hostKind: "agent", outcome: "succeeded" });
     return host;
   }
   async reauthHost({ hostId, token }) {
@@ -939,9 +983,11 @@ class Coordinator extends EventEmitter {
     await this.pollHosts();
     if (this.remoteErrors.has(host.id))
       throw new Error(this.remoteErrors.get(host.id));
+    this.log("HOST_REAUTH", { hostId: host.id, hostKind: host.kind === "stf" ? "stf" : "agent", outcome: "succeeded" });
     return host;
   }
   removeHost(hostId) {
+    const existed = this.store.data.hosts.some((host) => host.id === hostId);
     if (
       [...Object.values(this.store.data.stfCleanup || {})].some(
         (g) => g.hostId === hostId && g.until > Date.now(),
@@ -957,7 +1003,9 @@ class Coordinator extends EventEmitter {
     this.remoteDevices.delete(hostId);
     this.remoteErrors.delete(hostId);
     this.hostMetrics.delete(hostId);
+    this.lastHostStates.delete(hostId);
     this.store.save();
+    if (existed) this.log("HOST_REMOVED", { hostId, outcome: "succeeded" });
     this.emit("update");
   }
   confirmNew(key) {
@@ -1224,6 +1272,7 @@ class Coordinator extends EventEmitter {
     } finally { this.exportInFlight = false; }
   }
   async action(key, action, context = {}) {
+    const diagnosticStart = performance.now();
     if (this.adbRestarting) throw Error("กำลังรีสตาร์ต ADB server");
     if (["app-export", "app-export-bundle"].includes(action?.type) && !context.trustedExport)
       throw Error("ใช้หน้าต่างบันทึก APK เท่านั้น");
@@ -1236,6 +1285,11 @@ class Coordinator extends EventEmitter {
         Math.max(1000, Math.min(120000, Number(action.timeoutMs) || 120000))),
     };
     const item = this.resolveDevice(key);
+    const diagnosticId = context.correlationId || id();
+    const diagnostic = { correlationId: diagnosticId, jobId: context.jobId,
+      deviceId: key, hostId: item.hostId, connectionId: item.connectionId,
+      actorId: this.access.context.getStore()?.id || "desktop", actionType: action.type };
+    this.log("COMMAND_RECEIVED", { ...diagnostic, outcome: "started" });
     const stf = this.stf.get(item.hostId);
     const grant = stf?.grant(item, this.access.actor().id);
     const generation = context.generation ?? this.access.generation(key);
@@ -1263,7 +1317,9 @@ class Coordinator extends EventEmitter {
         (context.reservation && context.reservation !== grant.reservation))
     )
       throw Error("ต้องจองเครื่อง STF ใหม่ก่อนส่งคำสั่ง");
-    return this.access.run(
+    this.log("COMMAND_QUEUED", { ...diagnostic, outcome: "queued" });
+    let finishedLogged = false;
+    try { return await this.access.run(
       key,
       item.providerName
         ? JSON.stringify([item.hostId, item.providerName])
@@ -1288,7 +1344,7 @@ class Coordinator extends EventEmitter {
               ? queueMs
               : performance.now() - context.enqueuedAt;
         }
-        const correlationId = context.correlationId || id();
+        const correlationId = diagnosticId;
         const event = {
           correlationId,
           at: new Date().toISOString(),
@@ -1321,6 +1377,7 @@ class Coordinator extends EventEmitter {
           try {
             this.store.save();
             recordedSend = true;
+            this.log("COMMAND_SENDING", { ...diagnostic, outcome: "sending", durationMs: Math.round(performance.now() - diagnosticStart) });
           } catch {
             delete event.sentAt;
             if (target) {
@@ -1408,11 +1465,21 @@ class Coordinator extends EventEmitter {
           );
         }
         this.emit("update");
+        this.log("COMMAND_FINISHED", { ...diagnostic, outcome: event.state,
+          reasonCode: ["failed", "unknown"].includes(event.state) ? "unknown" : undefined,
+          durationMs: Math.round(performance.now() - diagnosticStart) });
+        finishedLogged = true;
         if (failure) throw failure;
         return result;
       },
       context,
-    );
+    ); } catch (error) {
+      if (!finishedLogged) this.log("COMMAND_FINISHED", { ...diagnostic,
+        outcome: error.cancelled ? "cancelled" : error.unknown ? "unknown" : "failed",
+        reasonCode: error.cancelled ? undefined : "validation",
+        durationMs: Math.round(performance.now() - diagnosticStart) });
+      throw error;
+    }
   }
   async dispatch(item, action, correlationId, beforeSend = () => {}) {
     if (!action || !validActionTypes.has(action.type))
@@ -1491,6 +1558,22 @@ class Coordinator extends EventEmitter {
     ).image;
   }
   async media(input) {
+    if (!["open", "stop"].includes(input?.op)) return this.mediaOperation(input);
+    const feature = input.op === "open" ? "live_open" : "live_stop";
+    const deviceId = input.deviceId || this.mediaRoutes.get(input.handle)?.deviceId;
+    const correlationId = id();
+    try {
+      const result = await this.mediaOperation({ ...input, correlationId });
+      this.log("FEATURE_RESULT", { feature, source: "coordinator", stage: "completed", outcome: "succeeded", deviceId, correlationId,
+        actorId: this.access.actor().id });
+      return result;
+    } catch (error) {
+      this.log("FEATURE_RESULT", { feature, source: "coordinator", outcome: "failed", deviceId, correlationId,
+        actorId: this.access.actor().id, reasonCode: error?.unknown ? "connection" : "unknown" });
+      throw error;
+    }
+  }
+  async mediaOperation(input) {
     if (input.op === "open") {
       if (this.adbRestarting) throw Error("กำลังรีสตาร์ต ADB server");
       const actor = this.access.actor().id;
@@ -1507,7 +1590,7 @@ class Coordinator extends EventEmitter {
         const stf = this.stf.get(d.hostId);
         const grant = stf?.grant(d, this.access.actor().id);
         if (host && !stf && !this.hostMetrics.get(host.id)?.mediaBinding)
-          throw Error("อัปเดต Box Phone Agent เป็น 0.3.1 เพื่อยืนยันเครื่องก่อนเปิดจอ");
+          throw Error("อัปเดต BoxFleet Agent เป็นรุ่นที่รองรับการยืนยันเครื่องก่อนเปิดจอ");
         if (
           (input.connectionId && input.connectionId !== d.connectionId) ||
           (input.boxSession && input.boxSession !== grant?.session)
@@ -1518,6 +1601,7 @@ class Coordinator extends EventEmitter {
           : host
             ? await this.requestHost(host, "POST", "/v1/media", {
                 op: "open",
+                correlationId: input.correlationId,
                 serial: d.serial,
                 connectionId: d.connectionId,
                 transportId: d.transportId,
@@ -1561,6 +1645,7 @@ class Coordinator extends EventEmitter {
       try {
         const frame = await this.requestHost(route.host, "POST", "/v1/media", {
           op: input.op,
+          ...(input.op === "stop" ? { correlationId: input.correlationId } : {}),
           id: route.id,
           after: input.after,
         });
@@ -1730,6 +1815,7 @@ class Coordinator extends EventEmitter {
     if (action.asset)
       for (const target of job.targets) target.asset = action.asset;
     journal.registerJob(this.store, job, previous);
+    this.log("JOB_STATE", { jobId: job.id, actorId: job.actor, actionType: action.type, outcome: "queued", count: job.targets.length });
     this.emit("update");
     let index = 0;
     const worker = async () => {
@@ -1756,6 +1842,7 @@ class Coordinator extends EventEmitter {
             command.text = String(values[target.deviceId]);
           const result = await this.action(target.deviceId, command, {
             ...target,
+            jobId: job.id,
             target,
             enqueuedAt,
             cancelled: () => this.jobCancels.has(job.id),
@@ -1790,6 +1877,8 @@ class Coordinator extends EventEmitter {
         job.finishedAt = new Date().toISOString();
         this.jobCancels.delete(job.id);
         this.store.save();
+        this.log("JOB_STATE", { jobId: job.id, outcome: job.state === "cancelled" ? "cancelled" : job.targets.some((target) => target.state === "unknown") ? "unknown" : job.state === "completed-with-errors" ? "failed" : "succeeded", count: job.targets.length,
+          durationMs: Math.max(0, Date.now() - Date.parse(job.createdAt)) });
         this.emit("update");
       })
       .catch((error) => {
@@ -1806,6 +1895,7 @@ class Coordinator extends EventEmitter {
         } catch {
           job.error = "พื้นที่จัดเก็บไม่พร้อม ตรวจอุปกรณ์ก่อนส่งซ้ำ";
         }
+        this.log("JOB_STATE", { jobId: job.id, outcome: "failed", reasonCode: "unknown" });
         this.emit("update");
       });
     return { id: job.id };
@@ -1837,6 +1927,7 @@ class Coordinator extends EventEmitter {
       throw new Error("Running job not found");
     this.checkJobOwner(job);
     this.jobCancels.add(jobId);
+    this.log("JOB_CANCEL_REQUESTED", { jobId, outcome: "started", actorId: this.access.actor().id });
     this.releasePaused(jobId);
     this.access.wake();
     this.emit("update");
@@ -1857,6 +1948,7 @@ class Coordinator extends EventEmitter {
     this.jobPauses.set(jobId, { promise, resolve });
     job.paused = true;
     this.store.save();
+    this.log("JOB_PAUSED", { jobId, outcome: "stopped", actorId: this.access.actor().id });
     this.emit("update");
   }
   resumeJob(jobId) {
@@ -1866,6 +1958,7 @@ class Coordinator extends EventEmitter {
     this.checkJobOwner(job);
     delete job.paused;
     this.store.save();
+    this.log("JOB_RESUMED", { jobId, outcome: "started", actorId: this.access.actor().id });
     this.releasePaused(jobId);
     this.emit("update");
   }
@@ -1895,14 +1988,16 @@ class Coordinator extends EventEmitter {
         ?.version !== previous.action.version
     )
       throw Error("Macro เปลี่ยนรุ่นแล้ว กรุณาตรวจขั้นตอนก่อนรันใหม่");
+    let result;
     if (previous.action.type === "slot-files")
-      return this.runMacro({ deviceIds }, previous, false, { mediaScan: previous.action.mediaScan, targets: [] });
-    if (previous.action.type === "macro")
-      return this.runMacro(
+      result = await this.runMacro({ deviceIds }, previous, false, { mediaScan: previous.action.mediaScan, targets: [] });
+    else if (previous.action.type === "macro")
+      result = await this.runMacro(
         { macroId: previous.action.macroId, deviceIds },
         previous,
         input.restart === true,
       );
+    else {
     const retryAction = previous.action.files
       ? {
           ...previous.action,
@@ -1911,7 +2006,7 @@ class Coordinator extends EventEmitter {
           )),
         }
       : previous.action;
-    return this.batch(
+    result = await this.batch(
       {
         deviceIds,
         action: retryAction,
@@ -1920,6 +2015,9 @@ class Coordinator extends EventEmitter {
       },
       previous,
     );
+    }
+    this.log("JOB_RETRY", { jobId: result.id, outcome: "queued", actorId: this.access.actor().id, count: deviceIds.length });
+    return result;
   }
   saveMacro({ id: macroId, name, steps, retryCount = 0, speed = 1, kind }) {
     const editor = this.access.require("operator");
@@ -2183,6 +2281,7 @@ class Coordinator extends EventEmitter {
         cmd.asset = pinned;
       }
     journal.registerJob(this.store, job, previous);
+    this.log("JOB_STATE", { jobId: job.id, actorId: job.actor, actionType: job.action.type, outcome: "queued", count: job.targets.length });
     this.emit("update");
     let index = 0;
     const limit = Math.min(
@@ -2249,6 +2348,7 @@ class Coordinator extends EventEmitter {
                     leaseUntil: target.leaseUntil,
                     cancelled: () => this.jobCancels.has(job.id),
                     correlationId: target.correlationId,
+                    jobId: job.id,
                     connectionId: target.connectionId,
                     transportId: target.transportId,
                     expectedSlot: target.slot,
@@ -2309,6 +2409,8 @@ class Coordinator extends EventEmitter {
         job.finishedAt = new Date().toISOString();
         this.jobCancels.delete(job.id);
         this.store.save();
+        this.log("JOB_STATE", { jobId: job.id, outcome: job.state === "cancelled" ? "cancelled" : job.targets.some((target) => target.state === "unknown") ? "unknown" : job.state === "completed-with-errors" ? "failed" : "succeeded", count: job.targets.length,
+          durationMs: Math.max(0, Date.now() - Date.parse(job.createdAt)) });
         this.emit("update");
       })
       .catch((error) => {
@@ -2325,6 +2427,7 @@ class Coordinator extends EventEmitter {
         } catch {
           job.error = "พื้นที่จัดเก็บไม่พร้อม ตรวจอุปกรณ์ก่อนส่งซ้ำ";
         }
+        this.log("JOB_STATE", { jobId: job.id, outcome: "failed", reasonCode: "unknown" });
         this.emit("update");
       });
     return { id: job.id };
@@ -2359,6 +2462,10 @@ class Coordinator extends EventEmitter {
     if (existing) Object.assign(existing, value);
     else this.store.data.schedules.push(value);
     this.store.save();
+    this.log("FEATURE_RESULT", { feature: "schedule_set", source: "coordinator", outcome: value.enabled ? "succeeded" : "stopped",
+      scheduleId: value.id, actorId: this.access.actor().id });
+    if (!value.enabled) this.log("SCHEDULE_DISABLED", { scheduleId: value.id,
+      actorId: this.access.actor().id, outcome: "stopped" });
     this.emit("update");
     return value;
   }
@@ -2367,7 +2474,23 @@ class Coordinator extends EventEmitter {
       (item) => item.id !== scheduleId,
     );
     this.store.save();
+    this.log("FEATURE_RESULT", { feature: "schedule_delete", source: "coordinator", outcome: "succeeded", scheduleId,
+      actorId: this.access.actor().id });
     this.emit("update");
+  }
+  observeScheduledJob(trace, jobId) {
+    const observe = () => {
+      const job = this.store.data.jobs.find((item) => item.id === jobId);
+      if (!job || job.state === "running") return;
+      this.off("update", observe);
+      const outcome = job.state === "completed" ? "succeeded" :
+        job.state === "cancelled" ? "cancelled" :
+          job.targets.some((target) => target.state === "unknown") ? "unknown" : "failed";
+      this.log(outcome === "failed" || outcome === "unknown" ? "SCHEDULE_RUN_FAILED" : "SCHEDULE_FINISHED",
+        { ...trace, jobId, outcome, ...(outcome === "failed" || outcome === "unknown" ? { reasonCode: "unknown" } : {}) });
+    };
+    this.on("update", observe);
+    observe();
   }
   async tickSchedules() {
     const due = this.store.data.schedules.filter(
@@ -2383,6 +2506,10 @@ class Coordinator extends EventEmitter {
       )
         continue;
       this.runningSchedules.add(schedule.id);
+      const runId = id();
+      const trace = { scheduleId: schedule.id, runId, actorId: schedule.actor };
+      let launchedJobId;
+      this.log("SCHEDULE_DUE", { ...trace, outcome: "started" });
       schedule.nextRunAt = new Date(
         Date.now() + schedule.intervalMinutes * 60000,
       ).toISOString();
@@ -2400,6 +2527,7 @@ class Coordinator extends EventEmitter {
           ) {
             schedule.enabled = false;
             this.store.save();
+            this.log("SCHEDULE_DISABLED", { ...trace, outcome: "stopped", reasonCode: "macro_changed" });
             continue;
           }
           const owner = this.accounts?.find((a) => a.id === schedule.actor);
@@ -2409,6 +2537,7 @@ class Coordinator extends EventEmitter {
           ) {
             schedule.enabled = false;
             this.store.save();
+            this.log("SCHEDULE_DISABLED", { ...trace, outcome: "stopped", reasonCode: "owner_unavailable" });
             continue;
           }
           const result = await this.access.context.run(owner, () =>
@@ -2418,8 +2547,17 @@ class Coordinator extends EventEmitter {
             }),
           );
           schedule.lastJobId = result.id;
+          launchedJobId = result.id;
+          this.log("SCHEDULE_STARTED", { ...trace, jobId: result.id, outcome: "started" });
           this.store.save();
+          this.observeScheduledJob(trace, result.id);
+        } else {
+          this.log("SCHEDULE_SKIPPED", { ...trace, jobId: schedule.lastJobId, outcome: "skipped", reasonCode: "overlap" });
         }
+      } catch (error) {
+        this.log("SCHEDULE_RUN_FAILED", { ...trace, jobId: launchedJobId, outcome: "failed",
+          reasonCode: launchedJobId ? "storage" : error?.unknown ? "connection" : "unknown" });
+        throw error;
       } finally {
         this.runningSchedules.delete(schedule.id);
       }
@@ -2475,6 +2613,7 @@ class Coordinator extends EventEmitter {
       32,
     );
     this.store.save();
+    this.log("SETTINGS_CHANGED", { outcome: "succeeded", actorId: this.access.context.getStore()?.id || "desktop", settingKeys: Object.keys(input) });
     this.emit("update");
     return this.store.data.settings;
   }

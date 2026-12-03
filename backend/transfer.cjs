@@ -40,7 +40,8 @@ async function verified(command, operation) {
 function reapTransfers() {
   const io = require("node:fs");
   for (const name of io.readdirSync(os.tmpdir())) {
-    const m = /^box-phone-asset-(\d+)-[A-Za-z0-9]+$/.exec(name);
+    // Reclaim temporary transfers from both the current and previous brand.
+    const m = /^(?:boxfleet|box-phone)-asset-(\d+)-[A-Za-z0-9]+$/.exec(name);
     if (!m) continue;
     try {
       process.kill(Number(m[1]), 0);
@@ -70,7 +71,7 @@ async function unpack(asset, operation) {
   if (bytes.length > limit || digest(bytes) !== asset.sha256)
     throw Error("ไฟล์ที่รับมาไม่ครบ");
   const folder = await fs.mkdtemp(
-    path.join(os.tmpdir(), "box-phone-asset-" + process.pid + "-"),
+    path.join(os.tmpdir(), "boxfleet-asset-" + process.pid + "-"),
   );
   try {
     const file = path.join(folder, asset.name);

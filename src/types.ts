@@ -119,6 +119,8 @@ export type Schedule = {
 };
 export type Host = {
   kind?: "stf" | "agent";
+  logStatus?: { writable: boolean; writeFailures: number; queueDropped: number;
+    previousRunIncompleteObserved: boolean } | null;
   metrics?: Record<string, unknown>;
   id: string;
   name: string;
@@ -182,12 +184,14 @@ export type Snapshot = {
   };
   settings: Settings;
   simulator: boolean;
+  diagnosticStatus?: { writable: boolean; writeFailures: number; queueDropped: number;
+    pending: number; previousRunIncompleteObserved: boolean } | null;
   metrics: { memoryMb: number; uptimeSeconds: number; host: string; hostFreeMiB?: number; cpuPercent?: number | null };
 };
 
 declare global {
   interface Window {
-    boxPhone: {
+    boxFleet: {
       linkRoutes(ids: string[], primary: string): Promise<void>;
       selectRoute(id: string, independent?: boolean): Promise<void>;
       testStf(input: {
@@ -328,6 +332,7 @@ declare global {
       exportData(): Promise<boolean>;
       importData(): Promise<boolean>;
       diagnostics(): Promise<boolean>;
+      exportDiagnosticLog(hours: 24 | 168 | 336): Promise<boolean>;
       onUpdate(callback: (snapshot: Snapshot) => void): () => void;
     };
   }

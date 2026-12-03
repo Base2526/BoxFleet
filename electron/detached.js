@@ -1,4 +1,4 @@
-const api = window.detachedPhone;
+const api = window.boxFleetDetached;
 const screen = document.getElementById("screen");
 const message = document.getElementById("message");
 const status = document.getElementById("state");

@@ -19,7 +19,7 @@ async function launch(dir, env) {
 }
 async function waitForDevices(page, count) {
   await page.waitForFunction(
-    async (n) => (await window.boxPhone.snapshot()).devices.length === n,
+    async (n) => (await window.boxFleet.snapshot()).devices.length === n,
     count,
     { timeout: 30000 },
   );
@@ -66,11 +66,11 @@ async function load(n, faults, withVideo = false, occupied = false) {
   const agent = spawn(process.execPath, ["backend/agent-server.cjs"], {
     env: {
       ...process.env,
-      BOX_PHONE_AGENT_PORT: "0",
-      BOX_PHONE_AGENT_TOKEN: token,
-      BOX_PHONE_SIMULATOR: String(n / 2),
-      BOX_PHONE_ALL_READY: faults ? "0" : "1",
-      BOX_PHONE_SIM_FAULTS: faults ? "offline" : "0",
+      BOXFLEET_AGENT_PORT: "0",
+      BOXFLEET_AGENT_TOKEN: token,
+      BOXFLEET_SIMULATOR: String(n / 2),
+      BOXFLEET_ALL_READY: faults ? "0" : "1",
+      BOXFLEET_SIM_FAULTS: faults ? "offline" : "0",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -79,10 +79,10 @@ async function load(n, faults, withVideo = false, occupied = false) {
     const [line] = await once(agent.stdout, "data");
     const url = String(line).match(/http:\/\/127\.0\.0\.1:\d+/)[0];
     app = await launch(root, {
-      ...(occupied ? { BOX_PHONE_OPERATOR_CONFIG: cfg } : {}),
-      BOX_PHONE_SIMULATOR: String(n / 2),
-      BOX_PHONE_ALL_READY: faults ? "0" : "1",
-      BOX_PHONE_SIM_FAULTS: faults ? "offline" : "0",
+      ...(occupied ? { BOXFLEET_OPERATOR_CONFIG: cfg } : {}),
+      BOXFLEET_SIMULATOR: String(n / 2),
+      BOXFLEET_ALL_READY: faults ? "0" : "1",
+      BOXFLEET_SIM_FAULTS: faults ? "offline" : "0",
     });
     const w = await app.firstWindow();
     if (occupied) {
@@ -90,15 +90,21 @@ async function load(n, faults, withVideo = false, occupied = false) {
       await w.getByRole("button", { name: "เข้าสู่ระบบ", exact: true }).click();
     }
     await waitForDevices(w, n / 2);
-    await w.evaluate((data) => window.boxPhone.addHost(data), {
-      name: "QA",
-      url,
-      token,
+    if (n === 10 && !faults && !occupied) {
+      await w.getByRole("button", { name: "โฮสต์", exact: true }).click();
+      await w.getByLabel("ชื่อโฮสต์").fill("QA");
+      await w.getByLabel("HTTPS URL").fill(url);
+      await w.getByLabel("Token สำหรับเชื่อมต่อ").fill(token);
+      await w.getByRole("button", { name: "ตรวจและเพิ่มโฮสต์" }).click();
+      await w.locator(".notice").getByText("ตรวจการเชื่อมต่อและเพิ่มโฮสต์แล้ว").waitFor();
+      await w.getByRole("button", { name: "จอรวม", exact: true }).click();
+    } else await w.evaluate((data) => window.boxFleet.addHost(data), {
+      name: "QA", url, token,
     });
     await waitForDevices(w, n);
     if (occupied) {
       const targets = await w.evaluate(async () => {
-        const s = await window.boxPhone.snapshot();
+        const s = await window.boxFleet.snapshot();
         return s.hosts.map(
           (h) =>
             s.devices.find((d) => d.hostId === h.id && d.state === "device").id,
@@ -141,9 +147,18 @@ async function load(n, faults, withVideo = false, occupied = false) {
     });
     const inputStart = performance.now();
     await search.fill("SIM-002");
-    await w.waitForFunction(
-      () => document.querySelectorAll(".phone-card").length === 2,
-    );
+    try {
+      await w.waitForFunction(
+        () => document.querySelectorAll(".phone-card").length === 2,
+      );
+    } catch (error) {
+      const state = await w.evaluate(async () => ({
+        cards: document.querySelectorAll(".phone-card").length,
+        search: document.querySelector('input[aria-label="ค้นหาเครื่อง"]')?.value,
+        devices: (await window.boxFleet.snapshot()).devices.map(({ serial, state }) => ({ serial, state })),
+      }));
+      throw Error(`Search did not show both simulator routes: ${JSON.stringify(state)}`, { cause: error });
+    }
     const searchResponseMs = Math.round(performance.now() - inputStart);
     const searchCommitMs = await w.evaluate(() => window.boxSearchCommitMs);
     assert.equal(typeof searchCommitMs, "number");
@@ -152,14 +167,14 @@ async function load(n, faults, withVideo = false, occupied = false) {
     if (withVideo) {
       await w.getByLabel("จำนวนจอสดสูงสุด").selectOption("8");
       await w.evaluate(async () => {
-        const snap = await window.boxPhone.snapshot();
+        const snap = await window.boxFleet.snapshot();
         const order = snap.hosts.flatMap((h) =>
           snap.devices
             .filter((d) => d.hostId === h.id && d.state === "device")
             .slice(0, 4)
             .map((d) => d.id),
         );
-        await window.boxPhone.setSettings({
+        await window.boxFleet.setSettings({
           sort: "manual",
           layout: order,
           fps: 5,
@@ -241,7 +256,7 @@ async function load(n, faults, withVideo = false, occupied = false) {
       }
     }
     const result = await w.evaluate(async () => {
-      const api = window.boxPhone;
+      const api = window.boxFleet;
       const snap = await api.snapshot(),
         ids = snap.devices.map((d) => d.id);
       const previewStart = performance.now();
@@ -360,15 +375,131 @@ async function load(n, faults, withVideo = false, occupied = false) {
     await fs.rm(root, { recursive: true, force: true });
   }
 }
+async function verifyPageGeometry(w, app, selector) {
+  for (const [width, height] of [[1280, 800], [1920, 1080], [920, 700]]) {
+    await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(...size), [width, height]);
+    for (const collapsed of [false, true]) {
+      const currentCollapsed = await w.getByRole("button", { name: "ขยายเมนู" }).count() > 0;
+      if (currentCollapsed !== collapsed)
+        await w.getByRole("button", { name: collapsed ? "ย่อเมนู" : "ขยายเมนู" }).click();
+      const layout = await w.evaluate((rootSelector) => {
+        const root = document.querySelector(rootSelector);
+        const controls = [...root.querySelectorAll("button,input,select,textarea")]
+          .map((node) => node.getBoundingClientRect())
+          .filter((box) => box.width > 0 && box.height > 0);
+        const collisions = [];
+        for (let i = 0; i < controls.length; i++) for (let j = i + 1; j < controls.length; j++) {
+          const a = controls[i], b = controls[j];
+          if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 &&
+              Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2) collisions.push([i, j]);
+        }
+        return {
+          viewport: window.innerWidth,
+          viewportHeight: window.innerHeight,
+          documentWidth: document.documentElement.scrollWidth,
+          outOfView: controls.some((box) => box.left < -1 || box.right > window.innerWidth + 1),
+          collisions,
+        };
+      }, selector);
+      assert(layout.viewport >= width - 24 && layout.viewportHeight >= height - 80,
+        `${selector} did not reach ${width}x${height}`);
+      assert(layout.documentWidth <= layout.viewport + 2, `${selector} horizontal overflow at ${width}x${height}`);
+      assert.equal(layout.outOfView, false, `${selector} control outside viewport at ${width}x${height}`);
+      assert.equal(layout.collisions.length, 0, `${selector} controls overlap at ${width}x${height}`);
+    }
+  }
+  if (await w.getByRole("button", { name: "ขยายเมนู" }).count())
+    await w.getByRole("button", { name: "ขยายเมนู" }).click();
+}
+
 async function flow() {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "box-ui-"));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "boxfleet-ui-"));
+  const dir = path.join(root, "boxfleet");
+  const oldStore = new (require("../backend/store.cjs").JsonStore)(
+    path.join(root, "box-phone-desktop", "box-phone-data.json"),
+  );
+  oldStore.data.settings.thumbnailInterval = 7000;
+  oldStore.save();
   let app;
   try {
-    app = await launch(dir, { BOX_PHONE_SIMULATOR: "0" });
+    app = await launch(dir, { BOXFLEET_SIMULATOR: "0" });
     let w = await app.firstWindow();
     await w.getByText("ยังไม่พบอุปกรณ์", { exact: true }).waitFor();
+    assert.equal((await w.evaluate(() => window.boxFleet.snapshot())).settings.thumbnailInterval, 7000);
+    assert.equal(await w.title(), "BoxFleet");
+    assert.equal(await app.evaluate(({ app }) => app.getName()), "boxfleet");
+    const collapsedToggle = w.getByRole("button", { name: "ขยายเมนู" });
+    const collapsedToggleBox = await collapsedToggle.boundingBox();
+    const collapsedNavBox = await w.locator("#primary-navigation .nav").first().boundingBox();
+    assert(collapsedToggleBox && collapsedNavBox);
+    assert.equal(await w.locator(".sidebar").evaluate((el) => Math.round(el.getBoundingClientRect().width)), 58);
+    await collapsedToggle.click();
+    const expandedToggle = w.getByRole("button", { name: "ย่อเมนู" });
+    const expandedToggleBox = await expandedToggle.boundingBox();
+    const expandedNavBox = await w.locator("#primary-navigation .nav").first().boundingBox();
+    const brandBox = await w.locator(".brand").boundingBox();
+    assert(expandedToggleBox && expandedNavBox && brandBox);
+    assert.equal(await w.locator("img.brand-mark").evaluate((image) =>
+      image.complete && image.naturalWidth > 0), true);
+    assert.equal(await expandedToggle.getAttribute("aria-expanded"), "true");
+    assert.equal(await w.locator(".sidebar").evaluate((el) => Math.round(el.getBoundingClientRect().width)), 216);
+    assert(Math.abs(expandedToggleBox.y - collapsedToggleBox.y) <= 1);
+    assert(Math.abs(expandedNavBox.y - collapsedNavBox.y) <= 1);
+    assert(brandBox.x + brandBox.width <= expandedToggleBox.x);
+    await w.getByRole("button", { name: "โฮสต์", exact: true }).click();
+    await w.getByRole("heading", { name: "สถานะโฮสต์" }).waitFor();
+    assert.match(await w.locator(".host-status-panel").innerText(), /พร้อมใช้งาน/);
+    assert.equal(await w.getByRole("button", { name: "ตรวจและเพิ่มโฮสต์" }).isDisabled(), true);
+    await w.locator(".host-extra").first().locator("summary").click();
+    assert.match(await w.locator(".wireless-content").innerText(), /โหมดจำลองไม่รองรับ/);
+    assert.equal(await w.getByRole("button", { name: "จับคู่", exact: true }).isDisabled(), true);
+    assert.equal(await w.getByRole("button", { name: "เชื่อมต่อ", exact: true }).isDisabled(), true);
+    await w.getByRole("button", { name: "ตรวจสถานะอีกครั้ง" }).click();
+    await w.locator(".notice").getByText("ตรวจสถานะโฮสต์แล้ว").waitFor();
+    await verifyPageGeometry(w, app, ".hosts-page");
+    await w.getByRole("button", { name: "ตั้งค่า", exact: true }).click();
+    await w.getByRole("tab", { name: "ทั่วไป" }).waitFor();
+    assert.equal(await w.getByLabel("ช่วงอัปเดตภาพย่อ").isVisible(), false);
+    await w.getByLabel("ชื่อโปรไฟล์").fill("QA UI");
+    await w.getByRole("button", { name: "บันทึกเป็นโปรไฟล์" }).click();
+    await w.waitForFunction(async () => !!(await window.boxFleet.snapshot()).settings.profiles?.["QA UI"]);
+    await w.getByLabel("ธีม").selectOption("light");
+    await w.waitForFunction(async () => (await window.boxFleet.snapshot()).settings.theme === "light");
+    await w.reload();
+    await w.getByRole("button", { name: "ตั้งค่า", exact: true }).click();
+    assert.equal(await w.getByLabel("ธีม").inputValue(), "light");
+    await w.getByLabel("ธีม").selectOption("dark");
+    await w.getByRole("tab", { name: "จอและงาน" }).click();
+    assert.equal(await w.getByLabel("ช่วงอัปเดตภาพย่อ").inputValue(), "7000");
+    await w.getByLabel("จำนวนงานพร้อมกันสูงสุด").selectOption("16");
+    await w.waitForFunction(async () => (await window.boxFleet.snapshot()).settings.maxConcurrent === 16);
+    await w.getByRole("tab", { name: "ทั่วไป" }).click();
+    await w.getByLabel("โปรไฟล์ที่บันทึกไว้").selectOption("QA UI");
+    await w.waitForFunction(async () => (await window.boxFleet.snapshot()).settings.maxConcurrent === 8);
+    await w.getByRole("tab", { name: "คีย์ลัด" }).click();
+    await w.getByLabel("คีย์ลัด home").fill("x");
+    await w.waitForFunction(async () => (await window.boxFleet.snapshot()).settings.keys?.home === "x");
+    await w.getByLabel("คีย์ลัด home").fill("h");
+    await w.getByRole("tab", { name: "ข้อมูลและการสำรอง" }).click();
+    await w.getByText("บอร์ดไร้จอและ ADB key ที่ได้รับอนุญาต").click();
+    assert.equal(await w.getByRole("button", { name: "เลือก ADB key และรีสตาร์ต server" }).isDisabled(), true);
+    await w.getByRole("button", { name: "ส่งออกข้อมูล" }).waitFor();
+    await verifyPageGeometry(w, app, ".settings-page");
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1360, 900));
+    await expandedToggle.click();
+    await w.evaluate(() => {
+      localStorage.removeItem("boxfleet-nav");
+      localStorage.setItem("box-nav", "expanded");
+    });
+    await w.reload();
+    await w.getByRole("button", { name: "ย่อเมนู" }).waitFor();
+    assert.deepEqual(await w.evaluate(() => ({
+      current: localStorage.getItem("boxfleet-nav"),
+      previous: localStorage.getItem("box-nav"),
+    })), { current: "expanded", previous: null });
+    await w.getByRole("button", { name: "ย่อเมนู" }).click();
     await app.close();
-    app = await launch(dir, { BOX_PHONE_SIMULATOR: "4" });
+    app = await launch(dir, { BOXFLEET_SIMULATOR: "4" });
     w = await app.firstWindow();
     await waitForDevices(w, 4);
     await w
@@ -394,13 +525,15 @@ async function flow() {
     await w.getByRole("button", { name: "งานและผลลัพธ์" }).click();
     await w.locator(".job-targets .green").first().waitFor();
     await app.close();
-    app = await launch(dir, { BOX_PHONE_SIMULATOR: "4" });
+    app = await launch(dir, { BOXFLEET_SIMULATOR: "4" });
     w = await app.firstWindow();
     await waitForDevices(w, 4);
-    const s = await w.evaluate(() => window.boxPhone.snapshot());
+    const s = await w.evaluate(() => window.boxFleet.snapshot());
     assert(s.devices.some((d) => d.groupId === s.groups[0].id));
     assert.equal(s.jobs[0].state, "completed");
-    await w.evaluate(() => window.boxPhone.setSettings({ statusOnly: true }));
+    assert.equal(s.settings.thumbnailInterval, 7000);
+    assert.equal(new (require("../backend/store.cjs").JsonStore)(oldStore.file).data.settings.thumbnailInterval, 7000);
+    await w.evaluate(() => window.boxFleet.setSettings({ statusOnly: true }));
     await app.evaluate(({ app }) => {
       const { SimProvider } = process.mainModule.require(
         app.getAppPath() + "/backend/providers.cjs",
@@ -425,7 +558,7 @@ async function flow() {
     assert.match(await w.locator(".focus-head small").innerText(), /SIM-002/);
     await img.click();
     await w.waitForFunction(async () => {
-      const snap = await window.boxPhone.snapshot();
+      const snap = await window.boxFleet.snapshot();
       return snap.audit.some(
         (e) =>
           e.type === "tap" &&
@@ -435,10 +568,11 @@ async function flow() {
     const detachedPromise = app.waitForEvent("window");
     await w.getByRole("button", { name: "เปิดจอควบคุมสด ↗" }).click();
     const detached = await detachedPromise;
+    assert.equal(await detached.title(), "BoxFleet · จอควบคุม");
     await detached.locator("#screen[src]").waitFor();
     await detached.getByRole("button", { name: "Home" }).click();
     await w.waitForFunction(async () => {
-      const snap = await window.boxPhone.snapshot();
+      const snap = await window.boxFleet.snapshot();
       return snap.audit.some((entry) => entry.type === "home" &&
         entry.deviceId === snap.devices.find((device) => device.serial === "SIM-002").id);
     });
@@ -460,7 +594,7 @@ async function flow() {
     w.once("dialog", (d) => d.accept());
     await w.getByRole("button", { name: "แก้ข้อมูลที่เลือก" }).click();
     await w.waitForFunction(async () =>
-      (await window.boxPhone.snapshot()).devices.every((d) =>
+      (await window.boxFleet.snapshot()).devices.every((d) =>
         d.tags?.includes("QA"),
       ),
     );
@@ -485,9 +619,9 @@ async function flow() {
     await w.getByRole("button", { name: "ขึ้น", exact: true }).last().click();
     await w.getByRole("button", { name: "บันทึก Macro", exact: true }).click();
     await w.waitForFunction(
-      async () => (await window.boxPhone.snapshot()).macros.length === 1,
+      async () => (await window.boxFleet.snapshot()).macros.length === 1,
     );
-    const before = await w.evaluate(() => window.boxPhone.snapshot());
+    const before = await w.evaluate(() => window.boxFleet.snapshot());
     assert.deepEqual(
       before.macros[0].steps.map((s) => s.type),
       ["back", "home"],
@@ -495,13 +629,13 @@ async function flow() {
     w.once("dialog", (d) => d.accept());
     await w.getByRole("button", { name: "ทดลองดูขั้นตอน" }).click();
     assert.equal(
-      (await w.evaluate(() => window.boxPhone.snapshot())).audit.length,
+      (await w.evaluate(() => window.boxFleet.snapshot())).audit.length,
       before.audit.length,
     );
     w.once("dialog", (d) => d.accept());
     await w.getByRole("button", { name: "รันกับ 4 เครื่อง" }).click();
     await w.waitForFunction(async () =>
-      (await window.boxPhone.snapshot()).jobs.some(
+      (await window.boxFleet.snapshot()).jobs.some(
         (j) =>
           j.action.type === "macro" &&
           j.state === "completed" &&
@@ -512,12 +646,12 @@ async function flow() {
     await w.getByPlaceholder("ข้อความสำหรับขั้นตอน").fill("hello");
     await w.getByRole("button", { name: "+ ข้อความ" }).click();
     await w.getByRole("button", { name: "บันทึกเป็นสคริปต์จำกัด" }).click();
-    await w.waitForFunction(async () => (await window.boxPhone.snapshot()).macros.some((m) => m.kind === "script"));
+    await w.waitForFunction(async () => (await window.boxFleet.snapshot()).macros.some((m) => m.kind === "script"));
     await w.getByRole("button", { name: "จอรวม" }).click();
     await w.evaluate(async () => {
-      const s = await window.boxPhone.snapshot();
+      const s = await window.boxFleet.snapshot();
       for (let i = 0; i < s.devices.length; i++)
-        await window.boxPhone.setDevice({ id: s.devices[i].id, slot: i + 1 });
+        await window.boxFleet.setDevice({ id: s.devices[i].id, slot: i + 1 });
     });
     for (let i = 1; i <= 4; i++) {
       const folder = path.join(dir, String(i));
@@ -528,7 +662,7 @@ async function flow() {
     await w.getByText("คำสั่งเพิ่มเติม", { exact: true }).click();
     w.once("dialog", (d) => d.accept());
     await w.getByRole("button", { name: "ส่งไฟล์ต่างกันตามหมายเลขช่อง" }).click();
-    await w.waitForFunction(async () => (await window.boxPhone.snapshot()).jobs.some((j) =>
+    await w.waitForFunction(async () => (await window.boxFleet.snapshot()).jobs.some((j) =>
       j.action.type === "slot-files" && j.state === "completed" && j.targets.length === 4 &&
       j.targets.every((target) => target.steps.length === 2)));
     await w.locator(".card-name").first().click();
@@ -536,9 +670,9 @@ async function flow() {
     await w.getByRole("button", { name: "รายการแอป" }).click();
     await w.getByLabel("แอปที่ติดตั้ง").waitFor();
     await w.getByLabel("แอปที่ติดตั้ง").selectOption("com.example.simulated");
-    const beforeClear = await w.evaluate(async () => (await window.boxPhone.snapshot()).audit.filter((e) => e.type === "app-clear").length);
+    const beforeClear = await w.evaluate(async () => (await window.boxFleet.snapshot()).audit.filter((e) => e.type === "app-clear").length);
     assert.equal(await w.getByRole("button", { name: "ล้างข้อมูลแอป" }).isDisabled(), true);
-    assert.equal(await w.evaluate(async () => (await window.boxPhone.snapshot()).audit.filter((e) => e.type === "app-clear").length), beforeClear);
+    assert.equal(await w.evaluate(async () => (await window.boxFleet.snapshot()).audit.filter((e) => e.type === "app-clear").length), beforeClear);
     await app.evaluate(({ app }) => {
       const { SimProvider } = process.mainModule.require(app.getAppPath() + "/backend/providers.cjs");
       const list = SimProvider.prototype.list;
@@ -547,15 +681,15 @@ async function flow() {
           capabilities: [...device.capabilities, "app-clear"] }));
       };
     });
-    await w.evaluate(() => window.boxPhone.refresh());
+    await w.evaluate(() => window.boxFleet.refresh());
     await w.getByRole("button", { name: "ล้างข้อมูลแอป" }).waitFor({ state: "visible" });
     await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0 }); });
     await w.getByRole("button", { name: "ล้างข้อมูลแอป" }).click();
-    assert.equal(await w.evaluate(async () => (await window.boxPhone.snapshot()).audit.filter((e) => e.type === "app-clear").length), beforeClear);
-    return "ผ่าน UI simulator: จอและหน้าต่างแยก กลุ่ม สลับภาพ Macro สคริปต์จำกัด ไฟล์หลายไฟล์รายช่อง ปิดคำสั่งที่จำลองไม่ได้ และ dialog ยกเลิกไม่ส่งคำสั่ง";
+    assert.equal(await w.evaluate(async () => (await window.boxFleet.snapshot()).audit.filter((e) => e.type === "app-clear").length), beforeClear);
+    return "ผ่าน UI simulator: โฮสต์/ตั้งค่าแบบจัดหมวด การเพิ่ม Agent จริงบน loopback การบันทึกและโหลดโปรไฟล์ ปุ่มที่ simulator ไม่รองรับปิดอยู่ หน้าต่างหลายขนาด ชื่อ BoxFleet และงานเดิม";
   } finally {
     await app?.close();
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true });
   }
 }
 (async () => {
@@ -587,6 +721,11 @@ async function flow() {
         flow: flowResult,
         checks: [
           "group persistence",
+          "sidebar toggle alignment",
+          "BoxFleet title and legacy navigation preference migration",
+          "hosts and settings expanded/collapsed at 1280x800, 1920x1080 and narrow window",
+          "host refresh, Agent form connection, simulator-only Wi-Fi disabled",
+          "settings categories, saved values, profile reload and unsupported ADB key disabled",
           "late frame and gesture routing",
           "bulk metadata",
           "batch screenshot files",

@@ -2,6 +2,7 @@ const { execFile, spawn } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { env } = require("./env.cjs");
 
 function executable(name, extras = []) {
   const suffix = process.platform === "win32" ? ".exe" : "";
@@ -351,7 +352,7 @@ class AdbProvider {
               unknown: true,
             });
           if (!result.includes("boxResult=verified"))
-            throw Error("ตรวจ Box Phone Input และเลือกช่องที่อนุญาตให้แก้ข้อความ");
+            throw Error("ตรวจ BoxFleet Input และเลือกช่องที่อนุญาตให้แก้ข้อความ");
           return "ตรวจข้อความในช่องกรอกแล้ว";
         }
         args = ["shell", "input", "text", value.replaceAll(" ", "%s")];
@@ -515,7 +516,7 @@ class AdbProvider {
         "--serial",
         serial,
         "--window-title",
-        `Box Phone · ${serial}`,
+        `BoxFleet · ${serial}`,
         "--no-audio",
       ],
       { stdio: "ignore", windowsHide: true },
@@ -611,11 +612,11 @@ class SimProvider {
     return { adb: "simulator", scrcpy: "simulator", adbKeyConfigured: false };
   }
   async list() {
-    const fault = process.env.BOX_PHONE_SIM_FAULTS;
+    const fault = env("SIM_FAULTS");
     return Array.from({ length: this.count }, (_, i) => ({
       serial: `SIM-${String(i + 1).padStart(3, "0")}`,
       state:
-        process.env.BOX_PHONE_ALL_READY !== "1" &&
+        env("ALL_READY") !== "1" &&
         i === (fault === "1" || fault === "offline" ? 0 : 7)
           ? fault === "offline"
             ? "offline"

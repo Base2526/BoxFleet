@@ -1,0 +1,37 @@
+{
+  "date": "2026-12-03",
+  "environment": "Windows x64, isolated simulator profile",
+  "version": "0.3.6",
+  "source": "assets/boxfleet-icon.svg",
+  "sourceChecks": {
+    "png512MatchesRenderedSvg": true,
+    "icoSizesMatchingRenderedSvg": [16, 24, 32, 48, 64, 128, 256],
+    "builtFaviconMatchesSvg": true,
+    "packagedFaviconAndWindowAssetsMatchSource": true
+  },
+  "installer": {
+    "file": "BoxFleet Setup 0.3.6.exe",
+    "bytes": 123434070,
+    "sha256": "D5BD45773351659CACCDEF47881B91FD00DB7FD7267DD4AEA8CD36908ED717D2",
+    "productName": "BoxFleet",
+    "productVersion": "0.3.6",
+    "signature": "NotSigned",
+    "extractedIcon32MatchesIcoPixels": true
+  },
+  "executable": {
+    "file": "BoxFleet.exe",
+    "productName": "BoxFleet",
+    "productVersion": "0.3.6.0",
+    "extractedIcon32MatchesIcoPixels": true
+  },
+  "checks": [
+    "typecheck, lint, 91 unit tests, and build passed",
+    "full UI acceptance passed with simulator: one UI flow and 13 load scenarios",
+    "packaged UI acceptance flow passed with simulator",
+    "no physical device commands were issued"
+  ],
+  "limitations": [
+    "installer is unsigned",
+    "NSIS upgrade was not installed over a real user installation"
+  ]
+}

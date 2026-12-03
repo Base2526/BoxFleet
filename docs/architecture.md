@@ -1,8 +1,10 @@
-# โครงสร้าง Box Phone Desktop 0.3.5
+# โครงสร้าง BoxFleet 0.3.6
 
 ## เส้นทางฟีเจอร์ปัจจุบัน
 
-`src/main.tsx` ส่งคำขอผ่าน `electron/preload.cjs` เข้าสู่ `electron/main.cjs` แล้ว `backend/core.cjs` ตรวจบทบาท ตัวตนเครื่อง connection/transport และ session ก่อนส่งไป ADB, Agent หรือ STF หน้าต่างควบคุมแยกใช้ `electron/detached-preload.cjs` ที่มี API เพียงภาพ สถานะ และ input ตาม allowlist; main ผูกหน้าต่างกับ device ID, connection, transport, host, session และผู้ใช้ทุกคำขอ ไม่มี Node หรือ shell ใน renderer
+`src/main.tsx` ใช้ `window.boxFleet` ผ่าน `electron/preload.cjs` และ IPC `boxfleet:*` เข้าสู่ `electron/main.cjs` แล้ว `backend/core.cjs` ตรวจบทบาท ตัวตนเครื่อง connection/transport และ session ก่อนส่งไป ADB, Agent หรือ STF หน้าต่างควบคุมแยกใช้ `electron/detached-preload.cjs` ที่มี API เพียงภาพ สถานะ และ input ตาม allowlist; main ผูกหน้าต่างกับ device ID, connection, transport, host, session และผู้ใช้ทุกคำขอ ไม่มี Node หรือ shell ใน renderer
+
+`electron/profile.cjs` คัดลอกไฟล์ข้อมูลและ Chromium Local Storage จากโปรไฟล์ Desktop เดิมไปโปรไฟล์ `boxfleet` เฉพาะเมื่อยังไม่มีข้อมูลใหม่ และไม่แก้ต้นฉบับ `src/main.tsx` ย้ายค่า `box-nav` เป็น `boxfleet-nav` เมื่ออ่านครั้งแรก `backend/env.cjs` ให้ `BOXFLEET_*` มาก่อน `BOX_PHONE_*` เพื่อให้ Agent และการตั้งค่าเดิมยังใช้ได้ โปรโตคอล Agent `/v1` รุ่น 2 และ package `th.boxphone.input` ของ APK ที่ลงนามแล้วคงเดิม ตัวติดตั้ง Windows ใช้ `appId` ใหม่และ NSIS GUID เดิมเพื่อรักษาเส้นทางอัปเกรด
 
 หน้าต่างแยกเป็น `BrowserWindow` ปกติ ไม่มี always-on-top หรือ dock คำสั่ง clipboard ที่มีเป็น Android copy/paste keyevent ไม่อ่าน clipboard ของคอม และ notification ที่มีเป็นการเปิด/ปิดแผง ไม่อ่านรายการหรือเนื้อหา (`backend/providers.cjs`, `backend/commands.cjs`)
 
@@ -26,10 +28,10 @@ React ขอ preview หนึ่งครั้งต่อการเลื�
 flowchart LR
   UI[React ภาษาไทย] --> IPC[Electron IPC]
   IPC --> C[Coordinator และคิวรายเครื่อง]
-  REST[Box Phone Operator HTTPS] --> C
+  REST[BoxFleet Operator HTTPS] --> C
   C --> D[ADB ในเครื่อง]
   C --> A[Apple บน Mac]
-  C --> BA[Box Phone Agent]
+  C --> BA[BoxFleet Agent]
   C --> S[STF adapter ใน backend]
   S -->|Bearer REST บัญชี ทะเบียน จอง คืน| API[STF API]
   S -->|session cookie และ Socket.IO input| WS[STF WebSocket]
@@ -40,7 +42,7 @@ flowchart LR
   STORE --> P
 ```
 
-เส้นทาง STF อยู่ใน backend/stf.cjs ชื่อโฮสต์ของระบบ STF และชื่อ Linux provider เป็นคนละค่า สิทธิ์ของ Box Phone ใช้ AsyncLocalStorage และการล็อกเครื่องในคิว ก่อนส่งจะตรวจทั้ง UUID, runtime channel และการจองที่ STF ยืนยัน Token และ cookie อยู่ใน backend ระหว่างเปิดแอป หน้าต่างลงชื่อเข้าใช้มี session แยกและล้าง storage หลังยืนยัน การเปิด React จอเดิมใช้งานต่อได้ทั้ง ADB, Agent และ Apple [คู่มือ STF และ interface](stf.md)
+เส้นทาง STF อยู่ใน backend/stf.cjs ชื่อโฮสต์ของระบบ STF และชื่อ Linux provider เป็นคนละค่า สิทธิ์ของ BoxFleet ใช้ AsyncLocalStorage และการล็อกเครื่องในคิว ก่อนส่งจะตรวจทั้ง UUID, runtime channel และการจองที่ STF ยืนยัน Token และ cookie อยู่ใน backend ระหว่างเปิดแอป หน้าต่างลงชื่อเข้าใช้มี session แยกและล้าง storage หลังยืนยัน การเปิด React จอเดิมใช้งานต่อได้ทั้ง ADB, Agent และ Apple [คู่มือ STF และ interface](stf.md)
 
 ## เส้นทางที่สืบต่อจากรุ่น 0.2.0
 
@@ -53,5 +55,13 @@ Coordinator แปลง UUID ในทะเบียนเป็นโฮส�
 Android ส่ง H.264 จาก screenrecord ผ่าน FFmpeg บนโฮสต์ ส่ง JPEG ล่าสุดให้ renderer พร้อมลำดับและเวลา จอรวมแบ่งหน้า จอสดมีเพดานต่อ Agent และหมดอายุเมื่อหยุดอ่าน Renderer เขียน WebM บน Coordinator ผ่าน IPC เป็นชิ้น อุปกรณ์ iOS ใช้ xcdevice หรือ simctl และ adapter สำหรับ Appium session ที่ผูก UDID
 
 JsonStore เขียนไฟล์ชั่วคราวและ rename บน filesystem เดียวกัน เก็บผลล่าสุดและ snapshot ของ Macro บันทึกรอบ scheduler ก่อนส่ง คิวที่เคยรันแล้วแอปปิดจะถูกทำเครื่องหมาย interrupted เพื่อให้ผู้ใช้ตรวจผล เมื่อพื้นที่จัดเก็บหรือไฟล์หลักเสีย ให้ใช้สำเนาที่ตรวจสอบแล้ว
+
+`backend/diagnostic-log.cjs` เก็บ log วินิจฉัยแยกจาก `backend/store.cjs` ใน Electron `userData/diagnostic-logs/` ไฟล์ `diagnostic-0.jsonl` เป็น JSON Lines schema version 1; event code, outcome, reason และ stage ผ่าน allowlist เท่านั้น Coordinator บันทึกการเปลี่ยนสถานะโฮสต์/เครื่อง วงจรคำสั่ง งาน การจอง จอสด และ scheduler; Electron main บันทึกวงจรแอป การเข้าถึง renderer และผลระดับฟีเจอร์ เช่น STF login, wireless pairing, วิดีโอ, backup และ ADB key; REST Operator บันทึกผลคำขอสำคัญ ไม่มี IPC ให้ renderer เขียน record หรือเลือกฟิลด์เอง จึงไม่บันทึกทุกคลิก ทุก poll หรือทุกเฟรม
+
+คิว diagnostic จำกัด 1,000 record และระบายด้วย `setImmediate` ครั้งละไม่เกิน 10 record การเขียน/หมุนไฟล์ยังใช้ filesystem แบบ synchronous ในแต่ละชุด จึงลดการยึด event loop เมื่อเหตุการณ์ถี่ แต่ไม่รับประกันเวลาไม่บล็อกบนดิสก์ที่ช้ามาก การเขียน diagnostic ล้มเหลวไม่เปลี่ยนผลคำสั่ง; audit และ journal ใน JsonStore ยังบันทึก `sending` ก่อน dispatch และรักษา `unknown` เมื่อขาดคำยืนยัน งานที่เคยรันแล้วแอปปิดใช้กฎ recovery ของ journal เดิม `run-state.json` ระบุได้เพียงว่ารอบก่อนยังไม่บันทึกการปิดสมบูรณ์ ไม่ใช่หลักฐานสาเหตุ crash
+
+Agent แยกโปรเซสเขียน log ใต้ `~/.boxfleet-agent/diagnostic-logs/` โดยค่าเริ่มต้น หรือใต้โฟลเดอร์แม่ที่กำหนดด้วย `BOXFLEET_AGENT_LOG_DIR` เมื่อผู้ดูแลส่งออก Coordinator จึงเรียก `/v1/diagnostic` ด้วย Agent token เดิมและดึงข้อมูลที่คัดฟิลด์แล้ว `correlationId` เชื่อม `COMMAND_*` กับ `AGENT_ACTION` และเชื่อม wireless/จอสดกับ `AGENT_FEATURE`; scheduler ใช้ `runId`, `scheduleId` และ `jobId` รหัส actor/host ที่กำหนดเองถูก HMAC ด้วยกุญแจในโปรไฟล์ก่อนเขียน แล้วแทนค่าอีกครั้งต่อไฟล์ส่งออก `sourceAlias` เชื่อมแหล่ง Agent กับ `hostId` ฝั่ง Coordinator โดยไม่เผยค่าจริง
+
+Logger คัดฟิลด์แบบ allowlist ไม่ serialize action, response, snapshot หรือ error ทั้งก้อน ไฟล์จำกัด 2 MiB × 5 และลบไฟล์เก่าเมื่อเขียน/ส่งออกหลัง 14 วัน บน POSIX ใช้โฟลเดอร์ 0700 และไฟล์ 0600; Windows อาศัย ACL ของ `userData` การส่งออกผ่านสิทธิ์ admin เลือก 24 ชั่วโมง/7 วัน/14 วัน จำกัด 10,000 record และแทน `deviceId`, `hostId`, `actorId`, `connectionId`, `sessionId` ด้วยรหัส HMAC เฉพาะไฟล์นั้น ส่วน `correlationId` และ `jobId` เป็น UUID ภายในสำหรับโยงกับ audit/jobs ที่ผู้มีสิทธิ์ดูได้ ไม่รวมเนื้อหาไฟล์หรือภาพ
 
 โหลดจำลองใช้สองโปรเซสโฮสต์บน Mac เครื่องเดียว ตัวเลข 10–200 ในชุดนี้ระบุจำนวนรายการทะเบียน แต่ละรอบรายงานจำนวนรับคำสั่งและจำนวนจอสดแยกกัน รายละเอียดการวัดอยู่ใน load-results.json

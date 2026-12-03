@@ -1,4 +1,33 @@
-# ตรวจรับฟีเจอร์ PhoneFarm สำหรับซอร์ส 0.3.5 (Windows, simulator)
+# ตรวจรับ BoxFleet 0.3.6
+
+## เกณฑ์ตรวจ log วินิจฉัยในซอร์สปัจจุบัน
+
+ระบบ log อยู่ใน `backend/diagnostic-log.cjs`, `backend/core.cjs`, `backend/agent-server.cjs`, `backend/operator.cjs` และ `electron/main.cjs` การทดสอบ Node ในตารางตรวจพฤติกรรมซอฟต์แวร์ด้วยไฟล์ชั่วคราว, simulator และ Agent บน loopback; ยังไม่ยืนยันการทำงานบน Agent/STF หรือโทรศัพท์จริงในเครือข่ายภาคสนาม `scripts/acceptance.cjs` ที่มีอยู่ตรวจ UI โฮสต์/ตั้งค่าและงานจำลอง แต่ยังไม่ได้ตรวจการส่งออก log ด้วย UI แบบครบเส้นทาง
+
+| จุดตรวจ | วิธีตรวจในซอร์สปัจจุบัน | ขอบเขต |
+| --- | --- | --- |
+| schema, ข้อมูลอ่อนไหว, ขนาด/อายุไฟล์ และ export | `tests/diagnostic-log.test.cjs` ตรวจ allowlist, การแทนรหัส, การหมุน/เก็บกวาดด้วยเพดานทดสอบ, การตัดเหตุการณ์ล่าสุด, จำนวนที่ทราบว่าสูญหาย, marker รอบก่อน, คิวเต็มและ timer ระหว่างระบายคิว; ค่าใช้งานจริงในซอร์สคือ 2 MiB × 5 ไฟล์ | fixture บน filesystem ทดสอบ; ดิสก์จริงที่ช้ามากยังอาจบล็อก event loop ในการเขียน synchronous แต่ละชุด |
+| วงจรคำสั่งและ scheduler | `tests/diagnostic-log.test.cjs` กับ `tests/core.test.cjs` ตรวจ audit/journal ไม่เปลี่ยนเมื่อ log เขียนไม่ได้, `unknown` ไม่ถูกส่งซ้ำ และ `SCHEDULE_DUE` ถึงผลสุดท้าย/ข้ามรอบ/ปิด schedule | simulator; ไม่ใช่ผลบนอุปกรณ์จริง |
+| Agent แยกโปรเซส | `tests/agent.test.cjs` เปิด Agent ผ่าน loopback ตรวจ `/v1/diagnostic` ต้องมี token, เชื่อมคำสั่ง/จอสดด้วย `correlationId` และไม่ส่ง pairing code ในหลักฐาน | Agent จำลอง; wireless pairing ที่ทดสอบเป็นเส้นทางปฏิเสธของ simulator |
+| REST Operator และ renderer | `tests/operator.test.cjs` ตรวจผลฟีเจอร์กับสิทธิ์ผ่าน HTTPS fixture; `tests/diagnostic-log.test.cjs` ตรวจว่า preload ไม่มีตัวเขียน log arbitrary และ export อยู่หลังสิทธิ์ admin | ไม่ใช่การตรวจบัญชี/TLS องค์กรหรือ UI Electron แบบครบเส้นทาง |
+
+ตรวจซอฟต์แวร์ด้วย `npm run typecheck`, `npm run lint`, `npm test` และ `npm run build` ตาม [README](../README.md) โดย `npm test` ต้องมี ADB และ OpenSSL ใน `PATH` ตรวจ UI ส่งออกด้วยโปรไฟล์ simulator แยกจากข้อมูลใช้งานจริง: เปิด **ตั้งค่า → ข้อมูลและการสำรอง**, เลือกช่วง 24 ชั่วโมง/7 วัน/14 วัน, ส่งออกไปชื่อไฟล์ใหม่, ตรวจ `schemaVersion: 1`, `truncated`, `truncatedCount`, `lostEventsKnown`, `agentEvidence` และการคัดข้อมูล ทดสอบ Agent ออฟไลน์แล้วตรวจ `agentSourcesUnavailable` โดยไม่สั่งโทรศัพท์จริง ห้ามนับการตรวจขั้นนี้เป็นหลักฐานฮาร์ดแวร์; หากบันทึกผลตรวจรับรอบใหม่ให้ใช้ `BOX_QA_OUTPUT` และชื่อหลักฐานใหม่ ไม่เขียนทับผลเก่า
+
+## บันทึกย้อนหลัง: Windows และ simulator รอบหน้าโฮสต์/ตั้งค่า
+
+รอบเปลี่ยนชื่อทดสอบบน Windows x64 ด้วย simulator และโปรไฟล์ทดสอบแยก ไม่ได้สั่งโทรศัพท์หรือบอร์ดจริง ผลในตารางนี้บันทึกก่อนเพิ่มระบบ log วินิจฉัยล่าสุด จึงไม่ใช่ผลตรวจชุดทดสอบหรือ UI log ของซอร์สปัจจุบัน
+
+| รายการ | ผลที่รันจริง | ขอบเขตและหลักฐาน |
+| --- | --- | --- |
+| `npm run typecheck`, `npm run lint`, `npm run build` | ผ่าน | ซอร์ส 0.3.6 ณ รอบที่บันทึกผล |
+| `npm test` | ผ่าน 93/93 | รวม `tests/host-status.test.cjs` สำหรับสถานะ ADB/โฮสต์ และชุดทดสอบเดิม; ต้องมี ADB path และ OpenSSL ใน `PATH` |
+| `npm run acceptance` | ผ่าน UI flow 1 และโหลด 13 สถานการณ์ | [ผล BoxFleet simulator รอบหน้าโฮสต์/ตั้งค่า](evidence/boxfleet-hosts-settings-2026-12-03-verified.json); ตรวจฟอร์มเพิ่ม Agent ผ่าน loopback, สถานะโฮสต์, หมวดตั้งค่า, ค่าเดิมและโปรไฟล์, ปุ่ม Wi‑Fi/ADB key ใน simulator, เมนูย่อ/ขยายที่ 1280×800, 1920×1080 และ 920×700 โดยไม่มีปุ่มทับกัน |
+| `npm run package:win` รอบก่อนหน้า | ผ่านสำหรับซอร์สก่อนปรับหน้าโฮสต์/ตั้งค่า | `release/BoxFleet Setup 0.3.6.exe` ในหลักฐานรอบก่อนมีไอคอน F; [ผลตรวจแพ็กเกจรอบก่อน](evidence/boxfleet-icon-verification-package-2026-12-03.json) ไม่ใช่ผลตรวจ UI รอบนี้ |
+| เปิดแอปที่แพ็กเกจจากโปรไฟล์รุ่นเดิมแล้วเปิดซ้ำ | ผ่านบนโปรไฟล์ทดสอบ | ค่าธีมและเมนูเดิมถูกคัดลอกครั้งแรก ค่าใหม่คงอยู่หลังเปิดซ้ำ และไฟล์เดิมไม่เปลี่ยน; packaged UI flow รันซ้ำผ่าน; ยังไม่ได้รันตัวติดตั้งทับแอปของผู้ใช้จริง |
+
+ตัวติดตั้ง Windows ยังไม่ลงนาม และยังไม่ได้ทดสอบการติดตั้งทับรุ่นเก่าบนเครื่องผู้ใช้จริง การเปลี่ยนชื่อไม่ใช่หลักฐานตรวจ Android, Agent/STF หรือบอร์ดจริง ขั้นตอนอัปเกรดอยู่ใน [คู่มือผู้ดูแล](operations.md)
+
+## บันทึกย้อนหลัง: ฟีเจอร์ PhoneFarm ในซอร์ส 0.3.5 (Windows, simulator)
 
 ตารางนี้สรุปหลักฐานที่บันทึกไว้เมื่อ 2026-12-03 จากการรันซอฟต์แวร์ใน Windows ไม่ใช่ผลตรวจโทรศัพท์หรือบอร์ดจริง เมื่อรันตรวจรับรอบใหม่ ให้ใช้ `BOX_QA_OUTPUT` เป็นชื่อไฟล์ใหม่; `scripts/acceptance.cjs` เปิด Electron กับ simulator และสร้างไฟล์แบบไม่ทับไฟล์เดิม
 

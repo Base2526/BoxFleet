@@ -1,4 +1,4 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="th.boxphone.fixture">
  <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35"/>
- <application android:label="Box Phone QA"><activity android:name="th.boxphone.input.TestField" android:exported="true"/></application>
+ <application android:label="BoxFleet QA"><activity android:name="th.boxphone.input.TestField" android:exported="true"/></application>
 </manifest>
