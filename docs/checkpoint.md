@@ -1,3 +1,7 @@
+# รุ่น 0.3.2 · สถานะการเชื่อมต่อ iPhone
+
+ตรวจอุปกรณ์จริงบน Mac พบว่า xcdevice ยังให้ available ขณะ USB ไม่มี iPhone และ tunnel ของ CoreDevice ปิดอยู่ รอบต่อมาพบเครื่องทาง USB ตรวจการแก้ที่ backend/apple.cjs และ src/device-status.ts ทดสอบกรณีถอดสาย จับคู่เดิม เครือข่าย และ session หมดอายุด้วย `node --test tests/apple-presence.test.cjs` ผลการเปิด DMG จากโปรไฟล์ชั่วคราวอยู่ใน [ผลตรวจสถานะ](evidence/0.3.2/iphone-status.json)
+
 # จุดรับช่วงงาน รุ่น 0.3.1
 
 ซอร์สอยู่ที่ `/Users/s0mkidd/Desktop/Projects/blockphone` รุ่นนี้เริ่มจากการทำซ้ำ Macro 0.3.0 ที่พิมพ์ข้อความสองครั้ง รีเกรสชันอยู่ที่ `tests/core.test.cjs` หลักฐานรอบเก่าอยู่ใน `docs/evidence/recheck-0.3.0.json` และหลักฐานรอบใหม่อยู่ใน `docs/evidence/0.3.1/`

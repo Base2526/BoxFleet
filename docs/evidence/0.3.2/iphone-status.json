@@ -1,0 +1,39 @@
+{
+  "at": "2026-12-03T01:24:49.963Z",
+  "version": "0.3.2",
+  "readOnlyDiscovery": true,
+  "expectedNoControlSession": true,
+  "registry": 1,
+  "commandReady": 0,
+  "liveScreens": 0,
+  "physicalIphone": {
+    "state": "device",
+    "transport": "USB",
+    "capabilities": [
+      "detail"
+    ],
+    "label": "เชื่อมต่อแล้ว · ดูข้อมูลได้",
+    "inReadyFilter": false
+  },
+  "phoneInputSent": 0,
+  "beforeFix": {
+    "version": "0.3.1",
+    "xcdeviceAvailable": true,
+    "xcdeviceInterface": "usb",
+    "usbMobileDevicesEnumerated": 0,
+    "coreDevice": {
+      "pairingState": "paired",
+      "transportType": "localNetwork",
+      "tunnelState": "disconnected"
+    },
+    "historicalBadge": "พร้อมใช้งาน",
+    "commandReadyInScreenshot": 0
+  },
+  "checks": {
+    "unitTestsPassed": 60,
+    "typecheck": "passed",
+    "lint": "passed",
+    "codesign": "ad hoc verified",
+    "diskMountedReadOnly": true
+  }
+}

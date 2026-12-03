@@ -1,3 +1,10 @@
+# ตรวจรับ Box Phone Desktop 0.3.2
+
+| ความสามารถ | วิธีตรวจ | หลักฐาน |
+| --- | --- | --- |
+| ตรวจการเชื่อมต่อ iPhone | ตรวจผลทะเบียน Xcode เทียบกับ USB และ CoreDevice บน Mac ตรวจการแสดงผลจาก DMG | [ผลจากแพ็กเกจ](evidence/0.3.2/iphone-status.json) |
+| แยกการดูรายละเอียดกับการควบคุม | ทดสอบเครื่องที่เคยจับคู่ เครื่องเสียบสาย เครือข่าย เครื่องจำลอง และ XCUITest session ที่ยืนยันได้หรือหมดอายุ | [regression tests](../tests/apple-presence.test.cjs) |
+
 # ตรวจรับ Box Phone Desktop 0.3.1
 
 ตรวจบน macOS arm64 ด้วยโปรไฟล์ชั่วคราว คอลัมน์ “ผ่านบน simulator” ระบุชนิดของระบบในหลักฐานแต่ละแถว โดยเฉพาะเมื่อใช้ DeviceFarmer STF และ Android Emulator จริง
