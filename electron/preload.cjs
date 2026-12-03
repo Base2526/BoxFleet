@@ -1,7 +1,8 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
-const invoke = (name, payload) => ipcRenderer.invoke(`box:${name}`, payload);
-contextBridge.exposeInMainWorld("boxPhone", {
+const invoke = (name, payload) => ipcRenderer.invoke(`boxfleet:${name}`, payload);
+contextBridge.exposeInMainWorld("boxFleet", {
+  hostPlatform: process.platform,
   linkRoutes: (ids, primary) => invoke("link-routes", { ids, primary }),
   selectRoute: (id, independent = false) =>
     invoke("select-route", { id, independent }),
@@ -17,33 +18,45 @@ contextBridge.exposeInMainWorld("boxPhone", {
   logout: () => invoke("logout"),
   onLocked: (cb) => {
     const handler = () => cb();
-    ipcRenderer.on("box:locked", handler);
-    return () => ipcRenderer.off("box:locked", handler);
+    ipcRenderer.on("boxfleet:locked", handler);
+    return () => ipcRenderer.off("boxfleet:locked", handler);
   },
   wireless: (input) => invoke("wireless", input),
   helperInstall: (id) => invoke("helper-install", id),
   videoFile: (input) => invoke("video-file", input),
   media: (input) => invoke("media", input),
+  probe60: (input) => invoke("probe-60", input),
   saveFolder: () => invoke("save-folder"),
   snapshot: () => invoke("snapshot"),
   refresh: () => invoke("refresh"),
   detail: (id) => invoke("detail", id),
   action: (payload) => invoke("action", payload),
+  appMutate: (payload) => invoke("app-mutate", payload),
   batch: (payload) => invoke("batch", payload),
   cancelJob: (id) => invoke("cancel-job", id),
+  pauseJob: (id) => invoke("pause-job", id),
+  resumeJob: (id) => invoke("resume-job", id),
   retryFailed: (id) => invoke("retry-failed", id),
   setDevice: (payload) => invoke("set-device", payload),
   setGroup: (payload) => invoke("set-group", payload),
   deleteGroup: (id) => invoke("delete-group", id),
   screenshot: (id) => invoke("screenshot", id),
   saveScreenshot: (id) => invoke("save-screenshot", id),
-  openMirror: (id) => invoke("open-mirror", id),
-  stopMirror: (id) => invoke("stop-mirror", id),
-  startRecording: (id) => invoke("start-recording", id),
+  openDetached: (id, floating = false) => invoke("open-detached", { deviceId: id, floating }),
+  pasteDesktopClipboard: (input) => invoke("paste-desktop-clipboard", input),
+  startRecording: (id, connectionId) => invoke("start-recording", { id, connectionId }),
   stopRecording: (id) => invoke("stop-recording", id),
   chooseFile: () => invoke("choose-file"),
+  prepareSlotFiles: (input) => invoke("prepare-slot-files", input),
+  runSlotFiles: (token) => invoke("run-slot-files", token),
+  selectAdbKey: () => invoke("select-adb-key"),
+  exportApp: (input) => invoke("export-app", input),
   saveMacro: (payload) => invoke("save-macro", payload),
   runMacro: (payload) => invoke("run-macro", payload),
+  saveScript: (payload) => invoke("save-script", payload),
+  runScript: (payload) => invoke("run-script", payload),
+  saveCommand: (payload) => invoke("save-command", payload),
+  deleteCommand: (id) => invoke("delete-command", id),
   deleteMacro: (id) => invoke("delete-macro", id),
   setSchedule: (payload) => invoke("set-schedule", payload),
   deleteSchedule: (id) => invoke("delete-schedule", id),
@@ -55,9 +68,10 @@ contextBridge.exposeInMainWorld("boxPhone", {
   exportData: () => invoke("export-data"),
   importData: () => invoke("import-data"),
   diagnostics: () => invoke("diagnostics"),
+  exportDiagnosticLog: (hours) => invoke("export-diagnostic-log", hours),
   onUpdate: (callback) => {
     const listener = (_event, payload) => callback(payload);
-    ipcRenderer.on("box:update", listener);
-    return () => ipcRenderer.removeListener("box:update", listener);
+    ipcRenderer.on("boxfleet:update", listener);
+    return () => ipcRenderer.removeListener("boxfleet:update", listener);
   },
 });

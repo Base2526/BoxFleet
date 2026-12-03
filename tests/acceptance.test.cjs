@@ -207,7 +207,9 @@ test("Appium session sends input only to the bound UDID, uses screen points and 
       method: req.method,
       body: body ? JSON.parse(body) : null,
     });
-    const value = req.url.endsWith("/rect")
+    const value = req.url === "/session/fixture-A"
+      ? { udid: "A" }
+      : req.url.endsWith("/rect")
       ? { width: 375, height: 667 }
       : req.url.endsWith("/screenshot")
         ? png.toString("base64")
@@ -224,13 +226,14 @@ test("Appium session sends input only to the bound UDID, uses screen points and 
     p.rows.set("ios:A", {
       state: "device",
       udid: "A",
+      platform: "iOS",
       capabilities: ["tap", "text"],
     });
     await p.action("ios:A", { type: "tap", x: 200, y: 400 });
     assert.deepEqual(calls.at(-1).body.args, [{ x: 100, y: 200 }]);
     await p.action("ios:A", { type: "text", text: "ทดสอบ 😊" });
     assert.deepEqual(calls.at(-1).body, { text: "ทดสอบ 😊" });
-    assert(calls.every((c) => c.route.startsWith("/session/fixture-A/")));
+    assert(calls.every((c) => c.route === "/session/fixture-A" || c.route.startsWith("/session/fixture-A/")));
     await assert.rejects(p.action("ios:B", { type: "tap", x: 0, y: 0 }));
   } finally {
     server.close();

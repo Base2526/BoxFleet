@@ -20,17 +20,18 @@ async function freePort() {
 test("loopback agent rejects bad token and serves remote devices, actions and images", async () => {
   const port = await freePort();
   const token = "test-token-0123456789abcdef";
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "box-phone-agent-"));
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "boxfleet-agent-"));
   const child = spawn(
     process.execPath,
     [path.join(__dirname, "..", "backend", "agent-server.cjs")],
     {
       env: {
         ...process.env,
-        BOX_PHONE_AGENT_TOKEN: token,
-        BOX_PHONE_AGENT_BIND: "127.0.0.1",
-        BOX_PHONE_AGENT_PORT: String(port),
-        BOX_PHONE_SIMULATOR: "3",
+        BOXFLEET_AGENT_TOKEN: token,
+        BOXFLEET_AGENT_BIND: "127.0.0.1",
+        BOXFLEET_AGENT_PORT: String(port),
+        BOXFLEET_AGENT_LOG_DIR: directory,
+        BOXFLEET_SIMULATOR: "3",
       },
       stdio: ["ignore", "pipe", "pipe"],
     },
@@ -56,15 +57,18 @@ test("loopback agent rejects bad token and serves remote devices, actions and im
     });
     assert.equal(denied.status, 401);
     const store = new JsonStore(path.join(directory, "data.json"));
+    const diagnosticEvents = [];
     const coordinator = new Coordinator({
       store,
       agent: new DeviceAgent({ provider: new SimProvider(1) }),
+      diagnosticLog: { record: (code, data) => diagnosticEvents.push({ code, data }) },
     });
     try {
       await coordinator.addHost({ name: "remote simulator", url, token });
       const remote = coordinator
         .devices()
         .filter((item) => item.hostId !== "local");
+      assert.equal(coordinator.snapshot().hosts.find((host) => host.id === remote[0].hostId).logStatus.writable, true);
       assert.equal(remote.length, 3);
       assert.equal(new Set(remote.map((item) => item.id)).size, 3);
       assert.match(
@@ -72,6 +76,31 @@ test("loopback agent rejects bad token and serves remote devices, actions and im
         /^data:image\/svg\+xml;base64,/,
       );
       assert.ok(await coordinator.action(remote[0].id, { type: "home" }));
+      const correlationId = store.data.audit.at(-1).correlationId;
+      const session = await coordinator.media({ op: "open", deviceId: remote[0].id,
+        profile: { fps: 5, width: 360, mbps: 1 } });
+      await coordinator.media({ op: "stop", handle: session.handle });
+      const liveCorrelation = diagnosticEvents.find((entry) => entry.code === "FEATURE_RESULT" &&
+        entry.data.feature === "live_open").data.correlationId;
+      const pairingCorrelation = "00000000-0000-4000-8000-000000000123";
+      const pairingResponse = await fetch(`${url}/v1/wireless`, { method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ mode: "pair", address: "127.0.0.1", port: 1234,
+          code: "654321", correlationId: pairingCorrelation }) });
+      assert.equal(pairingResponse.status, 400);
+      const evidenceResponse = await fetch(`${url}/v1/diagnostic?hours=24`, {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      assert.equal(evidenceResponse.status, 200);
+      const evidence = await evidenceResponse.json();
+      assert(evidence.events.some((row) => row.code === "AGENT_ACTION" && row.correlationId === correlationId));
+      assert(evidence.events.some((row) => row.code === "AGENT_FEATURE" && row.correlationId === liveCorrelation && row.feature === "live_open"));
+      assert(evidence.events.some((row) => row.code === "AGENT_FEATURE" && row.correlationId === pairingCorrelation &&
+        row.feature === "wireless_pair" && row.outcome === "failed" && row.stage === "validation"));
+      assert(!JSON.stringify(evidence).includes(token));
+      assert(!JSON.stringify(evidence).includes("654321"));
+      const deniedEvidence = await fetch(`${url}/v1/diagnostic?hours=24`);
+      assert.equal(deniedEvidence.status, 401);
       assert.equal(
         (await coordinator.detail(remote[0].id)).resolution,
         "1080x2400",
@@ -102,10 +131,11 @@ test("stopping and restarting an Agent preserves registry and permits local comm
       {
         env: {
           ...process.env,
-          BOX_PHONE_AGENT_BIND: "127.0.0.1",
-          BOX_PHONE_AGENT_PORT: String(port),
-          BOX_PHONE_AGENT_TOKEN: token,
-          BOX_PHONE_SIMULATOR: "1",
+          BOXFLEET_AGENT_BIND: "127.0.0.1",
+          BOXFLEET_AGENT_PORT: String(port),
+          BOXFLEET_AGENT_LOG_DIR: dir,
+          BOXFLEET_AGENT_TOKEN: token,
+          BOXFLEET_SIMULATOR: "1",
         },
         stdio: ["ignore", "pipe", "pipe"],
       },

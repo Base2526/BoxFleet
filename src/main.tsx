@@ -11,8 +11,12 @@ import {
   stateLabel,
 } from "./device-status";
 import { Live } from "./Live";
-import { Preferences } from "./Preferences";
-import { Wireless } from "./Wireless";
+import { Preferences, type PreferenceSection } from "./Preferences";
+import { HostsPage } from "./HostsPage";
+import { parseDeviceData } from "./device-data";
+import { shouldStopMacroRecording } from "./macro-shortcut";
+
+const brandIcon = new URL("../assets/boxfleet-icon.svg", import.meta.url).href;
 
 type Page =
   | "dashboard"
@@ -54,6 +58,18 @@ const actionLabel: Record<string, string> = {
   install: "ติดตั้ง APK",
   push: "ส่งไฟล์",
   launch: "เปิดแอป",
+  "app-list": "รายการแอป",
+  "app-foreground": "แอปหน้าจอ",
+  "app-stop": "หยุดแอป",
+  "app-clear": "ล้างข้อมูลแอป",
+  "app-uninstall": "ถอนติดตั้ง",
+  "app-export": "ส่งออก APK",
+  "app-export-bundle": "ส่งออก APK",
+  "slot-files": "ไฟล์รายช่อง",
+  "clipboard-copy": "คัดลอกที่เลือก",
+  "clipboard-paste": "วางจาก clipboard",
+  "notifications-open": "เปิดแผงแจ้งเตือน",
+  "notifications-close": "ปิดแผงแจ้งเตือน",
   macro: "Macro",
 };
 function nameOf(device: Device) {
@@ -63,15 +79,28 @@ function formatTime(date?: string | null) {
   return date ? new Date(date).toLocaleString("th-TH") : "—";
 }
 
-function App() {
+function initialNavCollapsed() {
+  const current = localStorage.getItem("boxfleet-nav");
+  if (current !== null) return current !== "expanded";
+  const previous = localStorage.getItem("box-nav");
+  if (previous !== null) {
+    localStorage.setItem("boxfleet-nav", previous);
+    localStorage.removeItem("box-nav");
+    return previous !== "expanded";
+  }
+  return true;
+}
+
+function App({ onReset }: { onReset: () => void }) {
   const [locked, setLocked] = useState(false),
-    [loginToken, setLoginToken] = useState("");
+    [loginToken, setLoginToken] = useState(""),
+    [sessionRole, setSessionRole] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
-  const [collapsed, setCollapsed] = useState(
-    () => localStorage.getItem("box-nav") !== "expanded",
-  );
+  const [collapsed, setCollapsed] = useState(initialNavCollapsed);
   const focusBinding = useRef<string | null>(null);
   const [page, setPage] = useState<Page>("dashboard");
+  const [settingsSection, setSettingsSection] = useState<PreferenceSection>("general");
+  const [diagnosticHours, setDiagnosticHours] = useState<24 | 168 | 336>(24);
   const [selected, setSelected] = useState<string[]>([]);
   const [directFailures, setDirectFailures] = useState<
     Record<
@@ -91,15 +120,19 @@ function App() {
     pointerStart.current = null;
     setSync(false);
     setLiveId("");
+    setFocusFps(10);
     setRotation(0);
     focusBinding.current = id;
     setNotice("");
+    setInstalledApps([]);
+    setForegroundApp("");
     changeFocus(id);
   }
   const [search, setSearch] = useState("");
   const [dashboardFilter, setFilter] = useState("present");
   const filter = page === "dashboard" ? dashboardFilter : "all";
   const [groupFilter, setGroupFilter] = useState("all");
+  const [slotSelection, setSlotSelection] = useState("");
   const [offset, setOffset] = useState(0);
   const [images, setImages] = useState<
     Record<string, { image: string; connection?: string; session?: string }>
@@ -118,19 +151,22 @@ function App() {
   const [notice, setNotice] = useState("");
   const [textInput, setTextInput] = useState("");
   const [packageInput, setPackageInput] = useState("");
+  const [installedApps, setInstalledApps] = useState<string[]>([]);
+  const [foregroundApp, setForegroundApp] = useState("");
   const [newGroup, setNewGroup] = useState("");
   const [macroName, setMacroName] = useState("");
   const [macroSteps, setMacroSteps] = useState<MacroStep[]>([]);
   const [waitSeconds, setWaitSeconds] = useState("1");
-  const [hostKind, setHostKind] = useState<"agent" | "stf">("agent");
-  const [stfTest, setStfTest] = useState("");
-  const [hostName, setHostName] = useState("");
-  const [hostUrl, setHostUrl] = useState("");
-  const [hostToken, setHostToken] = useState("");
+  const [randomMaxSeconds, setRandomMaxSeconds] = useState("3");
+  const [loopCount, setLoopCount] = useState("2");
+  const [macroSpeed, setMacroSpeed] = useState("1");
+  const [deviceData, setDeviceData] = useState<Record<string, Record<string, string>>>({});
+  const [deviceDataName, setDeviceDataName] = useState("");
   const [intervalMinutes, setIntervalMinutes] = useState("60");
   const [batchConcurrency, setBatchConcurrency] = useState("8");
   const [timeoutMs, setTimeoutMs] = useState(15000);
   const [batchDelay, setBatchDelay] = useState("0");
+  const [slotMedia, setSlotMedia] = useState(false);
   useEffect(() => {
     setBatchConcurrency(String(snapshot?.settings.maxConcurrent || 8));
     setBatchDelay(String(snapshot?.settings.delayMs || 0));
@@ -141,9 +177,12 @@ function App() {
     snapshot?.settings.timeoutMs,
   ]);
   const [sync, setSync] = useState(false);
+  const syncKey = useRef("");
   const [macroRetries, setMacroRetries] = useState(0);
   const [editMacro, setEditMacro] = useState<string>();
   const [pinned, setPinned] = useState<string[]>([]);
+  const [liveLimit, setLiveLimit] = useState(4);
+  const [liveQuality, setLiveQuality] = useState<"low" | "medium" | "high">("medium");
   const [streams, setStreams] = useState(0);
   const dragId = useRef("");
   function moveCard(before: string) {
@@ -154,7 +193,7 @@ function App() {
     const rest = devices.map((d) => d.id).filter((id) => !order.includes(id));
     perform(
       () =>
-        window.boxPhone.setSettings({
+        window.boxFleet.setSettings({
           layout: [...order, ...rest],
           sort: "manual",
         }),
@@ -162,8 +201,26 @@ function App() {
     );
   }
   const [liveId, setLiveId] = useState("");
+  const [focusFps, setFocusFps] = useState(10);
   const [rotation, setRotation] = useState(0);
   const [recordMacro, setRecordMacro] = useState(false);
+  const lastRecordedAt = useRef(0);
+  const lastRecordedDevice = useRef("");
+  useEffect(() => {
+    const stopRecording = (event: KeyboardEvent) => {
+      const modalOpen = !!document.querySelector('dialog[open], [aria-modal="true"]:not(.focus-modal)');
+      if (!shouldStopMacroRecording(event, recordMacro, modalOpen)) return;
+      event.preventDefault();
+      setRecordMacro(false);
+      lastRecordedAt.current = 0;
+      lastRecordedDevice.current = "";
+      setNotice("หยุดบันทึกคำสั่งลง Macro แล้ว");
+    };
+    window.addEventListener("keydown", stopRecording);
+    return () => window.removeEventListener("keydown", stopRecording);
+  }, [recordMacro]);
+  const macroVariables = (ids: string[]) =>
+    Object.fromEntries(ids.filter((id) => Object.hasOwn(deviceData, id)).map((id) => [id, deviceData[id]]));
   const can = (d: Device | undefined | null, cap: string) =>
     !!d &&
     d.state === "device" &&
@@ -186,20 +243,16 @@ function App() {
   } | null>(null);
 
   useEffect(() => {
-    window.boxPhone
+    window.boxFleet
       .session()
       .then((s) => {
         setLocked(s.required);
-        if (!s.required) return window.boxPhone.snapshot().then(setSnapshot);
+        setSessionRole(s.role);
+        if (!s.required) return window.boxFleet.snapshot().then(setSnapshot);
       })
       .catch((e) => setNotice(String(e)));
-    const unlock = window.boxPhone.onLocked(() => {
-      setSnapshot(null);
-      setDirectFailures({});
-      setLocked(true);
-      setFocusId(null);
-    });
-    const off = window.boxPhone.onUpdate(setSnapshot);
+    const unlock = window.boxFleet.onLocked(onReset);
+    const off = window.boxFleet.onUpdate(setSnapshot);
     return () => {
       off();
       unlock();
@@ -207,6 +260,15 @@ function App() {
   }, []);
 
   const devices = snapshot?.devices || [];
+  const resourceBudget = !snapshot?.metrics.hostFreeMiB || snapshot.metrics.hostFreeMiB >= 1024
+    ? snapshot?.metrics.cpuPercent != null && snapshot.metrics.cpuPercent > 85 ? 2 : 8
+    : snapshot.metrics.hostFreeMiB < 512 ? 2 : 4;
+  const activeLiveLimit = Math.min(liveLimit, resourceBudget);
+  const liveProfile = liveQuality === "low"
+    ? { fps: 5, width: 360, mbps: 1 }
+    : liveQuality === "high"
+      ? { fps: 20, width: 720, mbps: 4 }
+      : { fps: 10, width: 540, mbps: 2 };
   const order = useMemo(
     () => new Map(snapshot?.settings.layout?.map((id, index) => [id, index])),
     [snapshot?.settings.layout],
@@ -332,9 +394,9 @@ function App() {
   }, [page, offset, search, filter, groupFilter, focusId]);
   useEffect(() => {
     if (focusId && can(focused, "detail"))
-      window.boxPhone
+      window.boxFleet
         .detail(focusId)
-        .then(() => window.boxPhone.snapshot().then(setSnapshot))
+        .then(() => window.boxFleet.snapshot().then(setSnapshot))
         .catch((error) => setNotice(error.message));
   }, [focusId]);
   useEffect(() => {
@@ -342,7 +404,7 @@ function App() {
     let cancelled = false;
     const update = async () => {
       try {
-        const image = await window.boxPhone.screenshot(focusId);
+        const image = await window.boxFleet.screenshot(focusId);
         if (!cancelled) {
           setFrames((f) => ({ ...f, [focusId]: Date.now() }));
           setImages((previous) => ({
@@ -392,7 +454,7 @@ function App() {
         )
         .map((device) => device.id);
       const results = await Promise.allSettled(
-        ids.map((id) => window.boxPhone.screenshot(id)),
+        ids.map((id) => window.boxFleet.screenshot(id)),
       );
       if (!cancelled)
         setFrames((f) => ({
@@ -448,16 +510,18 @@ function App() {
       .join(","),
   ]);
 
-  async function perform(task: () => Promise<unknown>, success: string) {
+  async function perform(task: () => Promise<unknown>, success: string): Promise<boolean> {
     const origin = focusBinding.current;
     try {
       const result = await task();
       if (result !== false && origin === focusBinding.current)
         setNotice(success);
-      setSnapshot(await window.boxPhone.snapshot());
+      setSnapshot(await window.boxFleet.snapshot());
+      return result !== false;
     } catch (error) {
       if (origin === focusBinding.current)
         setNotice(error instanceof Error ? error.message : String(error));
+      return false;
     }
   }
   useEffect(() => {
@@ -490,8 +554,15 @@ function App() {
       old.includes(id) ? old.filter((item) => item !== id) : [...old, id],
     );
   }
+  function selectedConnectionKey() {
+    return selected.slice().sort().map((id) => {
+      const device = devices.find((item) => item.id === id);
+      return [id, device?.connectionId, device?.boxSession].join("|");
+    }).join(",");
+  }
   async function oneAction(action: Record<string, unknown>) {
     if (!focused) return;
+    const startedAt = Date.now();
     if (
       sync &&
       selected.length &&
@@ -508,20 +579,37 @@ function App() {
         "volume-down",
       ].includes(String(action.type))
     ) {
-      await batchAction(action);
+      if (!selected.includes(focused.id) || syncKey.current !== selectedConnectionKey()) {
+        setSync(false);
+        setNotice("รายชื่อหรือการเชื่อมต่อเปลี่ยน เปิดซิงก์ใหม่ก่อนส่งคำสั่ง");
+        return;
+      }
+      await batchAction(action, undefined, true);
       return;
     }
     const started = new Date().toISOString();
     try {
-      await window.boxPhone.action({
+      await window.boxFleet.action({
         deviceId: focused.id,
         connectionId: focused.connectionId,
         boxSession: focused.boxSession,
         action,
       });
-      if (recordMacro) setMacroSteps((old) => [...old, action as MacroStep]);
+      if (recordMacro) {
+        const gap = lastRecordedDevice.current === focused.id && lastRecordedAt.current
+          ? Math.min(60000, Math.max(0, startedAt - lastRecordedAt.current))
+          : 0;
+        setMacroSteps((old) => [
+          ...old,
+          ...(gap >= 100 ? [{ type: "wait", ms: gap }] : []),
+          action as MacroStep,
+        ]);
+        lastRecordedAt.current = Date.now();
+        lastRecordedDevice.current = focused.id;
+      }
       if (focusBinding.current === focused.id)
         setNotice(`ส่งคำสั่งไป ${nameOf(focused)} แล้ว`);
+      return true;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const failure = {
@@ -533,22 +621,65 @@ function App() {
       };
       setDirectFailures((previous) => ({ ...previous, [focused.id]: failure }));
       if (focusBinding.current === focused.id) setNotice(message);
+      return false;
     }
+  }
+  async function appQuery(type: "app-list" | "app-foreground") {
+    if (!focused || !can(focused, type)) return;
+    try {
+      const result = String(await window.boxFleet.action({
+        deviceId: focused.id,
+        connectionId: focused.connectionId,
+        boxSession: focused.boxSession,
+        action: { type },
+      }));
+      if (focusBinding.current === focused.id) {
+        if (type === "app-list") setInstalledApps(result.split("\n").filter(Boolean));
+        else setForegroundApp(result);
+      }
+    } catch (error) { setNotice(String(error)); }
+  }
+  async function appMutation(type: "app-stop" | "app-clear" | "app-uninstall") {
+    if (!focused || !packageInput.trim()) return setNotice("ระบุ Package ก่อน");
+    const device = focused;
+    const pkg = packageInput.trim();
+    const action = { type, package: pkg };
+    try {
+      const preview = await window.boxFleet.preview({ deviceIds: [focused.id], action });
+      const step = preview[0]?.steps[0];
+      if (!step?.supported) return setNotice(step?.reason || "เครื่องไม่รองรับคำสั่งนี้");
+      if (type === "app-stop") {
+        if (!window.confirm(`หยุดแอป\nเครื่อง: ${device.name || device.serial}\nPackage: ${pkg}`)) return;
+        await oneAction(action);
+      } else {
+        const result = await window.boxFleet.appMutate({ deviceId: device.id, type, package: pkg, connectionId: device.connectionId });
+        if (result !== false && focusBinding.current === device.id) {
+          setNotice(`${actionLabel[type]} บน ${device.name || device.serial} แล้ว`);
+          if (type === "app-uninstall") setInstalledApps((apps) => apps.filter((p) => p !== pkg));
+        }
+      }
+    } catch (error) { setNotice(String(error)); }
   }
   async function batchAction(
     action: Record<string, unknown>,
     values?: Record<string, string>,
+    approvedSync = false,
   ) {
     if (!selected.length) return setNotice("เลือกเครื่องก่อนส่งคำสั่ง");
     let targets;
     try {
-      targets = await window.boxPhone.preview({
+      targets = await window.boxFleet.preview({
         deviceIds: selected,
         action,
         values,
       });
     } catch (e) {
       setNotice(String(e));
+      return;
+    }
+    if (approvedSync && targets.some((r) => r.steps.some((step) => !step.supported))) {
+      setSync(false);
+      setNotice("บางเครื่องไม่พร้อมหรือไม่รองรับคำสั่ง ปิดซิงก์แล้ว ตรวจเป้าหมายก่อนเปิดใหม่");
       return;
     }
     const list = targets
@@ -558,7 +689,7 @@ function App() {
           .join(" · "),
       )
       .join("\n");
-    if (
+    if (!approvedSync &&
       !window.confirm(
         "ส่ง " +
           (actionLabel[String(action.type)] || action.type) +
@@ -571,7 +702,7 @@ function App() {
       return;
     await perform(
       () =>
-        window.boxPhone.batch({
+        window.boxFleet.batch({
           deviceIds: selected,
           action,
           values,
@@ -583,27 +714,48 @@ function App() {
     );
   }
   async function fileAction(type: "install" | "push", many: boolean) {
-    const file = await window.boxPhone.chooseFile();
+    const file = await window.boxFleet.chooseFile();
     if (!file) return;
     if (many) await batchAction({ type, file });
     else await oneAction({ type, file });
   }
+  async function slotFolderAction() {
+    const ids = selected.slice();
+    try {
+      const plan = await window.boxFleet.prepareSlotFiles({ deviceIds: ids, mediaScan: slotMedia });
+      if (!plan) return;
+      const details = plan.targets.map((row) => {
+        const header = `${row.deviceId} · ช่อง ${row.slot || "—"} · ${row.name || ""} · ${row.ready ? "พร้อม" : row.reason}`;
+        return [header, ...row.files.map((file) =>
+          `  ${file.name} · ${file.bytes} bytes · SHA-256 ${file.sha256}\n  → ${file.destination}`)].join("\n");
+      }).join("\n");
+      if (plan.targets.some((row) => !row.ready)) {
+        window.alert("ตรวจไฟล์หรือเครื่องก่อนส่ง\n" + details);
+        return;
+      }
+      if (!window.confirm(`ส่งไฟล์เข้${slotMedia ? "คลังสื่อ" : "Download"} ของ ${ids.length} เครื่อง?\n${details}`)) return;
+      await perform(() => window.boxFleet.runSlotFiles(plan.token), "เริ่มส่งไฟล์รายช่องแล้ว ดูผลรายไฟล์ในหน้างาน");
+    } catch (error) { setNotice(String(error)); }
+  }
   async function toggleRecording(device: Device) {
     try {
       if (recordingIds.includes(device.id)) {
-        const result = (await window.boxPhone.stopRecording(device.id)) as {
+        const result = (await window.boxFleet.stopRecording(device.id)) as {
           exists: boolean;
+          unknown?: boolean;
         };
         setRecordingIds((previous) =>
           previous.filter((id) => id !== device.id),
         );
         setNotice(
-          result.exists
+          result.unknown
+            ? "ไม่ทราบผลการบันทึก ตรวจไฟล์ก่อนใช้งาน"
+            : result.exists
             ? "บันทึกวิดีโอแล้ว"
             : "หยุดบันทึกแล้ว แต่ยังไม่พบไฟล์วิดีโอ",
         );
       } else {
-        const result = await window.boxPhone.startRecording(device.id);
+        const result = await window.boxFleet.startRecording(device.id, device.connectionId);
         if (result !== false) {
           setRecordingIds((previous) => [...previous, device.id]);
           setNotice("เริ่มบันทึกวิดีโอแล้ว");
@@ -755,13 +907,24 @@ function App() {
     } else if (type === "launch") {
       if (packageInput)
         setMacroSteps((old) => [...old, { type, package: packageInput }]);
+    } else if (type === "random-wait") {
+      const minMs = Math.round(Number(waitSeconds) * 1000);
+      const maxMs = Math.round(Number(randomMaxSeconds) * 1000);
+      if (Number.isFinite(minMs) && Number.isFinite(maxMs) && minMs >= 0 && maxMs >= minMs && maxMs <= 60000)
+        setMacroSteps((old) => [...old, { type: "wait", minMs, maxMs }]);
+      else setNotice("ช่วงรอต้องอยู่ระหว่าง 0–60 วินาที");
+    } else if (type === "loop") {
+      const times = Number(loopCount);
+      if (!Number.isInteger(times) || times < 1 || times > 20 || !macroSteps.length)
+        return setNotice("เลือก 1–20 รอบ และเพิ่มขั้นตอนก่อนวนซ้ำ");
+      setMacroSteps((old) => [{ type: "loop", times, steps: old }]);
     } else setMacroSteps((old) => [...old, { type }]);
   }
 
   if (locked)
     return (
       <main className="content">
-        <h1>เข้าสู่ Box Phone</h1>
+        <h1>เข้าสู่ BoxFleet</h1>
         <label>
           Token ของผู้ใช้{" "}
           <input
@@ -774,9 +937,10 @@ function App() {
           className="button"
           onClick={async () => {
             try {
-              await window.boxPhone.login(loginToken);
+              const session = await window.boxFleet.login(loginToken);
+              setSessionRole(session.role);
               setLoginToken("");
-              setSnapshot(await window.boxPhone.snapshot());
+              setSnapshot(await window.boxFleet.snapshot());
               setLocked(false);
               setNotice("");
             } catch (e) {
@@ -798,36 +962,39 @@ function App() {
       }
     >
       <aside className="sidebar" inert={!!focused}>
-        <div className="brand">
-          <div className="brand-mark">▣</div>
-          <div>
-            <strong>Box Phone</strong>
-            <small>DESKTOP MANAGER</small>
+        <div className="sidebar-header">
+          <div className="brand">
+            <img className="brand-mark" src={brandIcon} alt="" />
+            <div>
+              <strong>BoxFleet</strong>
+              <small>DESKTOP MANAGER</small>
+            </div>
           </div>
+          <button
+            className="nav-toggle"
+            title={collapsed ? "ขยายเมนู" : "ย่อเมนู"}
+            aria-label={collapsed ? "ขยายเมนู" : "ย่อเมนู"}
+            aria-controls="primary-navigation"
+            aria-expanded={!collapsed}
+            onClick={() => {
+              localStorage.setItem(
+                "boxfleet-nav",
+                collapsed ? "expanded" : "collapsed",
+              );
+              setCollapsed(!collapsed);
+            }}
+          >
+            {collapsed ? "»" : "«"}
+          </button>
         </div>
-        <button
-          className="nav-toggle"
-          title={collapsed ? "ขยายเมนู" : "ย่อเมนู"}
-          aria-label={collapsed ? "ขยายเมนู" : "ย่อเมนู"}
-          aria-expanded={!collapsed}
-          onClick={() => {
-            localStorage.setItem(
-              "box-nav",
-              collapsed ? "expanded" : "collapsed",
-            );
-            setCollapsed(!collapsed);
-          }}
-        >
-          {collapsed ? "»" : "«"}
-        </button>
-        <nav>
+        <nav id="primary-navigation" aria-label="เมนูหลัก">
           {pages.map((item) => (
             <button
               key={item.id}
               title={item.label}
               aria-label={item.label}
               className={page === item.id ? "nav active" : "nav"}
-              onClick={() => setPage(item.id)}
+              onClick={() => { setPage(item.id); if (item.id === "settings") setSettingsSection("general"); }}
             >
               <span aria-hidden="true">{item.icon}</span>
               {item.label}
@@ -846,11 +1013,11 @@ function App() {
       </aside>
       <main
         inert={!!focused}
-        className={page === "dashboard" ? "content dashboard" : "content"}
+        className={page === "dashboard" ? "content dashboard" : page === "settings" ? "content settings-page" : "content"}
       >
         <header className="topbar">
           <div>
-            <div className="eyebrow">BOX PHONE DESKTOP</div>
+            <div className="eyebrow">BOXFLEET</div>
             <h1>{pages.find((item) => item.id === page)?.label}</h1>
           </div>
           <div className="top-actions">
@@ -870,16 +1037,16 @@ function App() {
                 </span>
                 {snapshot?.simulator && <small>โหมดจำลอง</small>}
               </div>
-            ) : (
+            ) : page !== "hosts" && page !== "settings" ? (
               <span className="top-count">
                 รับคำสั่งได้ {ready} จาก {present} เครื่องที่ตรวจพบ
               </span>
-            )}
+            ) : null}
             <button
               className="button"
               onClick={() =>
                 perform(
-                  () => window.boxPhone.refresh(),
+                  () => window.boxFleet.refresh(),
                   "อัปเดตข้อมูลเครื่องแล้ว",
                 )
               }
@@ -938,6 +1105,17 @@ function App() {
                         </option>
                       ))}
                     </select>
+                    <select aria-label="จำนวนจอสดสูงสุด" value={liveLimit} onChange={(event) => setLiveLimit(Number(event.target.value))}>
+                      {[1, 2, 4, 8].map((n) => <option value={n} key={n}>จอสดสูงสุด {n}</option>)}
+                    </select>
+                    <select aria-label="คุณภาพจอสด" value={liveQuality} onChange={(event) => setLiveQuality(event.target.value as "low" | "medium" | "high")}>
+                      <option value="low">ประหยัด · 5 fps</option>
+                      <option value="medium">ปกติ · 10 fps</option>
+                      <option value="high">ชัด · 20 fps</option>
+                    </select>
+                    <small>{liveLimit > resourceBudget
+                      ? `ทรัพยากรโฮสต์จำกัดจอสดไว้ ${resourceBudget} จอในขณะนี้`
+                      : `ทรัพยากรขณะนี้รองรับได้ ${resourceBudget} จอ`}</small>
 
                     <button
                       className="button"
@@ -951,6 +1129,25 @@ function App() {
                     >
                       เลือกทั้งหมด
                     </button>
+                    <input
+                      aria-label="เลือกหมายเลขช่อง"
+                      placeholder="ช่อง เช่น 1,3-5"
+                      value={slotSelection}
+                      onChange={(event) => setSlotSelection(event.target.value)}
+                    />
+                    <button className="button" onClick={() => {
+                      const slots = new Set<number>();
+                      for (const part of slotSelection.split(",")) {
+                        const match = part.trim().match(/^(\d{1,3})(?:-(\d{1,3}))?$/);
+                        if (!match || Number(match[2] || match[1]) < Number(match[1]) || Number(match[2] || match[1]) > 200)
+                          return setNotice("ระบุช่อง 1–200 เช่น 1,3-5");
+                        for (let slot = Number(match[1]); slot <= Number(match[2] || match[1]); slot++) slots.add(slot);
+                      }
+                      if (!slots.size || slots.has(0)) return setNotice("ระบุช่อง 1–200");
+                      const rows = devices.filter((d) => d.slot && slots.has(d.slot));
+                      if (rows.length !== slots.size) return setNotice("บางช่องยังไม่ได้ผูกกับทะเบียนเครื่อง");
+                      setSelected(rows.map((d) => d.id));
+                    }}>เลือกตามช่อง</button>
                   </div>
                 </div>
                 {visible.length === 0 ? (
@@ -966,13 +1163,28 @@ function App() {
                   <div className="phone-grid">
                     {pageDevices.map((device) => {
                       const outcome = outcomes.get(device.id);
+                      const showLive = pinned.slice(0, activeLiveLimit).includes(device.id)
+                        && !snapshot?.settings.statusOnly && canStream(device) && !focusId;
+                      const host = snapshot?.hosts.find((h) => h.id === device.hostId)?.name || device.hostId;
+                      function openDevice() {
+                        setFocusId(device.id);
+                        if (showLive) setLiveId(device.id);
+                      }
+                      function toggleLive() {
+                        setImages((old) => {
+                          const next = { ...old };
+                          delete next[device.id];
+                          return next;
+                        });
+                        setPinned((p) => {
+                          if (p.includes(device.id)) return p.filter((id) => id !== device.id);
+                          if (p.length >= activeLiveLimit) { setNotice(`เปิดจอสดได้ ${activeLiveLimit} จอในทรัพยากรขณะนี้`); return p; }
+                          return [...p, device.id];
+                        });
+                      }
                       return (
                         <article
-                          className={
-                            selected.includes(device.id)
-                              ? "phone-card selected"
-                              : "phone-card"
-                          }
+                          className={`phone-card${selected.includes(device.id) ? " selected" : ""}${showLive ? " live-card" : ""}`}
                           key={device.id}
                           onDragOver={(e) => e.preventDefault()}
                           onDrop={(e) => {
@@ -1000,7 +1212,7 @@ function App() {
                             <button
                               className="card-name"
                               title={nameOf(device)}
-                              onClick={() => setFocusId(device.id)}
+                              onClick={openDevice}
                             >
                               {nameOf(device)}
                             </button>
@@ -1009,14 +1221,10 @@ function App() {
                                 commandReady(device) ? "state ready" : "state"
                               }
                             >
-                              ● {deviceStatus(device)}
+                              ● {showLive && device.state === "device" ? "เชื่อมต่อ" : deviceStatus(device)}
                             </span>
                           </div>
-                          {pinned.includes(device.id) &&
-                          !snapshot?.settings.statusOnly &&
-                          canStream(device) &&
-                          !focusId &&
-                          snapshot ? (
+                          {showLive && snapshot ? (
                             <Live
                               key={
                                 device.id +
@@ -1026,10 +1234,20 @@ function App() {
                               deviceId={device.id}
                               connectionId={device.connectionId}
                               boxSession={device.boxSession}
-                              settings={snapshot.settings}
+                              settings={{ ...snapshot.settings, ...liveProfile }}
                               rotation={0}
                               count={setStreams}
-                              openFocus={() => setFocusId(device.id)}
+                              openFocus={openDevice}
+                              closeCard={toggleLive}
+                              details={<dl className="live-facts">
+                                <dt>ระบบ</dt><dd>{device.platform}</dd>
+                                <dt>การเชื่อมต่อ</dt><dd>{device.source} {device.providerName}</dd>
+                                {device.source === "DeviceFarmer STF" && <><dt>การจอง</dt><dd>{device.stfOwner || (device.stfBusy ? "สงวนไว้" : "ว่าง")}</dd></>}
+                                <dt>เฟรมเป้าหมาย</dt><dd>{liveProfile.fps || snapshot.settings.fps || 10} fps</dd>
+                                <dt>คำสั่งล่าสุด</dt><dd>{outcome ? (actionLabel[outcome.type] || outcome.type) + " · " + (jobLabel[outcome.state] || outcome.state) : "—"}</dd>
+                                {outcome?.error && <><dt>ข้อผิดพลาด</dt><dd>{outcome.error}</dd></>}
+                                <dt>ช่องกล่อง</dt><dd>{device.location || "ยังไม่ระบุ"}</dd>
+                              </dl>}
                             />
                           ) : (
                             <button
@@ -1059,24 +1277,19 @@ function App() {
                               )}
                             </button>
                           )}
+                          {showLive ? (
+                            <footer className="live-footer">
+                              <span title={host}>{host}</span>
+                              <span>แบตเตอรี่ {device.battery == null ? "—" : device.battery + "%"}</span>
+                            </footer>
+                          ) : <>
                           <div className="card-actions">
                             {!device.platform?.startsWith("iOS") &&
                               canStream(device) &&
                               !snapshot?.settings.statusOnly && (
                                 <button
                                   className="link-button"
-                                  onClick={() => {
-                                    setImages((old) => {
-                                      const next = { ...old };
-                                      delete next[device.id];
-                                      return next;
-                                    });
-                                    setPinned((p) =>
-                                      p.includes(device.id)
-                                        ? p.filter((id) => id !== device.id)
-                                        : [...p, device.id],
-                                    );
-                                  }}
+                                  onClick={toggleLive}
                                 >
                                   {pinned.includes(device.id)
                                     ? "ปิดจอสดในการ์ด"
@@ -1141,6 +1354,7 @@ function App() {
                               · {device.location || "ยังไม่ระบุช่อง"}
                             </span>
                           </div>
+                          </>}
                         </article>
                       );
                     })}
@@ -1264,6 +1478,8 @@ function App() {
                     >
                       ส่งไฟล์เป็นชุด
                     </button>
+                    <label><input type="checkbox" checked={slotMedia} onChange={(event) => setSlotMedia(event.target.checked)} /> เพิ่มรูป/วิดีโอเข้าคลังสื่อ</label>
+                    <button className="button full" disabled={!someCan("push") || !selected.every((id) => devices.find((d) => d.id === id)?.slot)} onClick={slotFolderAction} title="โฟลเดอร์ย่อยตั้งชื่อเป็นหมายเลขช่องที่บันทึก และมี 1–10 ไฟล์ต่อช่อง">ส่งไฟล์ต่างกันตามหมายเลขช่อง</button>
                     {snapshot && (
                       <FleetActions
                         snapshot={snapshot}
@@ -1316,7 +1532,7 @@ function App() {
                 className="button"
                 onClick={() => {
                   perform(
-                    () => window.boxPhone.setGroup({ name: newGroup }),
+                    () => window.boxFleet.setGroup({ name: newGroup }),
                     "สร้างกลุ่มแล้ว",
                   );
                   setNewGroup("");
@@ -1436,11 +1652,26 @@ function App() {
                         {jobLabel[job.state] || job.state}
                       </span>
                       {job.state === "running" && (
+                        ["macro", "slot-files"].includes(job.action.type) && (
+                          <button
+                            className="button compact"
+                            onClick={() => perform(
+                              () => job.paused
+                                ? window.boxFleet.resumeJob(job.id)
+                                : window.boxFleet.pauseJob(job.id),
+                              job.paused ? "ทำ Macro ต่อแล้ว" : "พัก Macro แล้ว",
+                            )}
+                          >
+                            {job.paused ? "ทำต่อ" : "พัก"}
+                          </button>
+                        )
+                      )}
+                      {job.state === "running" && (
                         <button
                           className="button compact"
                           onClick={() =>
                             perform(
-                              () => window.boxPhone.cancelJob(job.id),
+                              () => window.boxFleet.cancelJob(job.id),
                               "ส่งคำสั่งยกเลิกแล้ว",
                             )
                           }
@@ -1449,7 +1680,7 @@ function App() {
                         </button>
                       )}
                       {job.state !== "running" &&
-                        job.action.type !== "macro" &&
+                        !["macro", "slot-files"].includes(job.action.type) &&
                         job.targets.some(
                           (target) =>
                             target.state === "failed" && !target.retryJobId,
@@ -1477,7 +1708,7 @@ function App() {
                                   )
                                 )
                                   return false;
-                                return window.boxPhone.retryFailed(job.id);
+                                return window.boxFleet.retryFailed(job.id);
                               }, "เริ่มส่งซ้ำเฉพาะเครื่องที่ล้มเหลวแล้ว")
                             }
                           >
@@ -1531,6 +1762,8 @@ function App() {
                                   {actionLabel[s.command.type] ||
                                     s.command.type}{" "}
                                   · {jobLabel[s.state] || s.state} ·{" "}
+                                  {s.result && <small>{s.result}</small>}
+                                  {s.error && <small className="red">{s.error}</small>}
                                   {s.attempts.length > 0 && (
                                     <details>
                                       <summary>
@@ -1556,7 +1789,7 @@ function App() {
                                     <small>
                                       {s.command.asset.name} ·{" "}
                                       {s.command.asset.bytes} bytes · SHA-256{" "}
-                                      {s.command.asset.sha256}
+                                      {s.command.asset.sha256} · {s.command.destination}
                                     </small>
                                   )}
                                 </li>
@@ -1588,7 +1821,7 @@ function App() {
                                 )
                                   perform(
                                     () =>
-                                      window.boxPhone.retryFailed({
+                                      window.boxFleet.retryFailed({
                                         id: job.id,
                                         step: target.step,
                                         ids: [target.deviceId],
@@ -1629,7 +1862,7 @@ function App() {
                                 )
                                   perform(
                                     () =>
-                                      window.boxPhone.retryFailed({
+                                      window.boxFleet.retryFailed({
                                         id: job.id,
                                         ids: [target.deviceId],
                                         step: target.step,
@@ -1733,6 +1966,17 @@ function App() {
                   onChange={(e) => setMacroRetries(Number(e.target.value))}
                 />
               </label>
+              <label>
+                ความเร็ว Macro (0.25–4 เท่า)
+                <input
+                  type="number"
+                  min="0.25"
+                  max="4"
+                  step="0.25"
+                  value={macroSpeed}
+                  onChange={(event) => setMacroSpeed(event.target.value)}
+                />
+              </label>
               <div className="builder">
                 <button className="button" onClick={() => addStep("home")}>
                   + Home
@@ -1752,6 +1996,12 @@ function App() {
                 <button className="button" onClick={() => addStep("wait")}>
                   + รอ
                 </button>
+                <button className="button" onClick={() => addStep("random-wait")}>
+                  + รอสุ่ม
+                </button>
+                <button className="button" onClick={() => addStep("loop")}>
+                  วนซ้ำขั้นตอนทั้งหมด
+                </button>
               </div>
               <div className="form-row">
                 <input
@@ -1766,10 +2016,27 @@ function App() {
                 />
                 <input
                   type="number"
-                  min="1"
+                  min="0"
+                  max="60"
                   value={waitSeconds}
                   onChange={(event) => setWaitSeconds(event.target.value)}
-                  aria-label="เวลารอเป็นวินาที"
+                  aria-label="เวลารอเริ่มต้นเป็นวินาที"
+                />
+                <input
+                  type="number"
+                  min="0"
+                  max="60"
+                  value={randomMaxSeconds}
+                  onChange={(event) => setRandomMaxSeconds(event.target.value)}
+                  aria-label="เวลารอสุ่มสูงสุดเป็นวินาที"
+                />
+                <input
+                  type="number"
+                  min="1"
+                  max="20"
+                  value={loopCount}
+                  onChange={(event) => setLoopCount(event.target.value)}
+                  aria-label="จำนวนรอบที่วนซ้ำ"
                 />
               </div>
               <details>
@@ -1812,7 +2079,13 @@ function App() {
                       {actionLabel[step.type] || step.type}{" "}
                       {step.text ||
                         step.package ||
-                        (step.ms ? `${step.ms / 1000} วินาที` : "")}
+                        (step.minMs !== undefined
+                          ? `${step.minMs / 1000}–${(step.maxMs || 0) / 1000} วินาที`
+                          : step.ms !== undefined
+                            ? `${step.ms / 1000} วินาที`
+                            : step.type === "loop"
+                              ? `${step.times} รอบ · ${step.steps?.length || 0} ขั้น`
+                              : "")}
                     </span>
                     <button
                       className="link-button"
@@ -1846,9 +2119,10 @@ function App() {
                 onClick={() => {
                   perform(
                     () =>
-                      window.boxPhone.saveMacro({
+                      window.boxFleet.saveMacro({
                         id: editMacro,
                         retryCount: macroRetries,
+                        speed: Number(macroSpeed),
                         name: macroName,
                         steps: macroSteps,
                       }),
@@ -1857,22 +2131,78 @@ function App() {
                   setEditMacro(undefined);
                   setMacroName("");
                   setMacroSteps([]);
+                  setMacroSpeed("1");
                 }}
               >
                 บันทึก Macro
               </button>
+              <div className="button-row">
+                <button className="button" disabled={!macroName || !macroSteps.length} onClick={() => perform(
+                  () => window.boxFleet.saveScript({ name: macroName, steps: macroSteps }),
+                  "บันทึกสคริปต์แล้ว",
+                )}>บันทึกเป็นสคริปต์จำกัด</button>
+                <button className="button" disabled={!macroName || macroSteps.length !== 1} onClick={() => perform(
+                  () => window.boxFleet.saveCommand({ name: macroName, action: macroSteps[0] as Record<string, unknown> }),
+                  "บันทึกคำสั่งแล้ว",
+                )}>บันทึกเป็นคำสั่ง ADB</button>
+              </div>
+              <p className="muted">สคริปต์รองรับ tap/swipe/text/wait สูงสุด 20 ขั้น และเวลารอรวม 120 วินาที คลังคำสั่งรับเฉพาะคำสั่ง ADB ที่อนุญาต ไม่มี shell หรือ Node</p>
             </section>
             <section className="panel">
               <h2>Macro และตารางงาน</h2>
               <p className="muted">
                 เลือกเครื่องจากหน้าจอรวมก่อนรันหรือกำหนดเวลา
               </p>
+              <details>
+                <summary>ข้อมูลต่างกันรายเครื่อง (CSV/TSV)</summary>
+                <p className="muted">
+                  หัวตารางต้องเริ่มด้วย deviceId แล้วใช้ชื่อคอลัมน์ใน Macro เช่น {"{{caption}}"} ข้อมูลอยู่ในหน่วยความจำจนปิดแอป แต่ข้อความที่ส่งจริงจะอยู่ในประวัติงาน
+                </p>
+                <button
+                  className="button compact"
+                  disabled={!selected.length}
+                  onClick={() => {
+                    const csv = "deviceId,caption\n" + selected.map((id) => `${id},`).join("\n") + "\n";
+                    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+                    const a = document.createElement("a");
+                    a.href = url;
+                    a.download = "boxfleet-device-data.csv";
+                    a.click();
+                    setTimeout(() => URL.revokeObjectURL(url), 1000);
+                  }}
+                >
+                  ดาวน์โหลดแม่แบบของเครื่องที่เลือก
+                </button>
+                <input
+                  type="file"
+                  accept=".csv,.tsv,text/csv,text/tab-separated-values"
+                  aria-label="นำเข้า CSV หรือ TSV รายเครื่อง"
+                  onChange={async (event) => {
+                    const file = event.target.files?.[0];
+                    if (!file) return;
+                    try {
+                      const rows = parseDeviceData(await file.text());
+                      setDeviceData(rows);
+                      setDeviceDataName(file.name);
+                      setNotice(`อ่านข้อมูล ${Object.keys(rows).length} เครื่องแล้ว`);
+                    } catch (error) {
+                      setNotice(String(error));
+                    }
+                  }}
+                />
+                {deviceDataName && (
+                  <p className="muted">
+                    {deviceDataName} · ตรงกับเครื่องที่เลือก {Object.keys(macroVariables(selected)).length}/{selected.length}
+                    <button className="link-button" onClick={() => { setDeviceData({}); setDeviceDataName(""); }}>ล้างข้อมูล</button>
+                  </p>
+                )}
+              </details>
               {!snapshot?.macros.length ? (
                 <div className="empty compact-empty">ยังไม่มี Macro</div>
               ) : (
                 snapshot.macros.map((macro) => (
                   <div className="macro" key={macro.id}>
-                    <strong>{macro.name}</strong>
+                    <strong>{macro.name}{macro.kind === "script" ? " · สคริปต์จำกัด" : ""}</strong>
                     {macro.history?.map((v) => (
                       <button
                         key={v.version}
@@ -1891,8 +2221,10 @@ function App() {
                       onClick={() => {
                         setEditMacro(macro.id);
                         setMacroRetries(macro.retryCount || 0);
+                        setMacroSpeed(String(macro.speed || 1));
                         setMacroName(macro.name);
                         setMacroSteps(macro.steps);
+                        setMacroSpeed(String(macro.speed || 1));
                       }}
                     >
                       แก้ไขรุ่น {macro.version}
@@ -1912,9 +2244,11 @@ function App() {
                       disabled={!selected.length}
                       onClick={async () => {
                         try {
-                          const rows = await window.boxPhone.preview({
+                          const rows = await window.boxFleet.preview({
                             macroId: macro.id,
                             deviceIds: selected,
+                            variables: macroVariables(selected),
+                            planSeed: crypto.randomUUID(),
                           });
                           window.alert(
                             rows
@@ -1974,8 +2308,10 @@ function App() {
                             const input = {
                               macroId: macro.id,
                               deviceIds: selected,
+                              variables: macroVariables(selected),
+                              planSeed: crypto.randomUUID(),
                             };
-                            const rows = await window.boxPhone.preview(input);
+                            const rows = await window.boxFleet.preview(input);
                             if (
                               !window.confirm(
                                 rows
@@ -1988,7 +2324,10 @@ function App() {
                                       r.steps
                                         .map(
                                           (s) =>
-                                            s.type +
+                                            s.type + " " + Object.entries(s)
+                                              .filter(([key]) => !["type", "supported", "reason"].includes(key))
+                                              .map(([key, value]) => `${key}=${String(value)}`)
+                                              .join(" ") +
                                             (s.supported
                                               ? ""
                                               : " (" +
@@ -2001,7 +2340,9 @@ function App() {
                               )
                             )
                               return false;
-                            return window.boxPhone.runMacro(input);
+                            return macro.kind === "script"
+                              ? window.boxFleet.runScript({ scriptId: macro.id, deviceIds: input.deviceIds, variables: input.variables, planSeed: input.planSeed })
+                              : window.boxFleet.runMacro(input);
                           }, "เริ่ม Macro แล้ว")
                         }
                       >
@@ -2029,7 +2370,7 @@ function App() {
                               )
                             )
                               return false;
-                            return window.boxPhone.setSchedule({
+                            return window.boxFleet.setSchedule({
                               macroId: macro.id,
                               deviceIds: selected,
                               intervalMinutes: Number(intervalMinutes),
@@ -2044,7 +2385,7 @@ function App() {
                         className="link-button"
                         onClick={() =>
                           perform(
-                            () => window.boxPhone.deleteMacro(macro.id),
+                            () => window.boxFleet.deleteMacro(macro.id),
                             "ลบ Macro แล้ว",
                           )
                         }
@@ -2055,6 +2396,16 @@ function App() {
                   </div>
                 ))
               )}
+              <h3>คลังคำสั่ง ADB ที่บันทึก</h3>
+              {!snapshot?.commands?.length && <p className="muted">ยังไม่มีคำสั่งที่บันทึก</p>}
+              {snapshot?.commands?.map((command) => <div className="macro" key={command.id}>
+                <strong>{command.name}</strong>
+                <small>{actionLabel[String(command.action.type)] || String(command.action.type)} · {JSON.stringify(command.action)}</small>
+                <div className="button-row">
+                  <button className="button compact" disabled={!selected.length} onClick={() => batchAction(command.action)}>ทดลองดูและรันกับ {selected.length} เครื่อง</button>
+                  <button className="link-button" onClick={() => perform(() => window.boxFleet.deleteCommand(command.id), "ลบคำสั่งแล้ว")}>ลบ</button>
+                </div>
+              </div>)}
               <label className="field-label">รันซ้ำทุกกี่นาที</label>
               <input
                 type="number"
@@ -2070,7 +2421,7 @@ function App() {
                     onClick={() =>
                       perform(
                         () =>
-                          window.boxPhone.setSchedule({
+                          window.boxFleet.setSchedule({
                             ...schedule,
                             enabled: !schedule.enabled,
                           }),
@@ -2091,7 +2442,7 @@ function App() {
                     className="link-button"
                     onClick={() =>
                       perform(
-                        () => window.boxPhone.deleteSchedule(schedule.id),
+                        () => window.boxFleet.deleteSchedule(schedule.id),
                         "ลบตารางงานแล้ว",
                       )
                     }
@@ -2103,230 +2454,61 @@ function App() {
             </section>
           </div>
         )}
-        {page === "hosts" && (
-          <div className="two-columns">
-            <section className="panel">
-              <h2>คอมโฮสต์</h2>
-              {Object.entries(snapshot?.tools.errors || {}).map(
-                ([name, msg]) => (
-                  <p role="alert" key={name}>
-                    {name} · {msg}
-                  </p>
-                ),
-              )}
-              <p className="muted">
-                Agent ของแต่ละโฮสต์ดูแล ADB และเครื่องที่ต่ออยู่
-              </p>
-              {snapshot?.hosts.map((host) => (
-                <div className="host" key={host.id}>
-                  <div>
-                    <strong>
-                      {host.name}
-                      {host.kind === "stf" && " · DeviceFarmer STF"}
-                    </strong>
-                    <small>
-                      {host.url || "เครื่องนี้"} · {host.error || host.state}
-                    </small>
-                  </div>
-                  {host.id !== "local" && (
-                    <div className="button-row">
-                      {host.kind === "stf" && (
-                        <button
-                          className="button"
-                          onClick={() =>
-                            perform(
-                              () => window.boxPhone.loginStf(host.id),
-                              "พร้อมควบคุมผ่าน STF แล้ว",
-                            )
-                          }
-                        >
-                          เข้าสู่ระบบควบคุม STF
-                        </button>
-                      )}
-                      <button
-                        className="link-button"
-                        onClick={() =>
-                          perform(
-                            () =>
-                              window.boxPhone.reauthHost({
-                                hostId: host.id,
-                                token: hostToken,
-                              }),
-                            "เชื่อมต่อโฮสต์ใหม่แล้ว",
-                          )
-                        }
-                      >
-                        ใส่ token ใหม่
-                      </button>
-                      <button
-                        className="link-button"
-                        onClick={() =>
-                          perform(
-                            () => window.boxPhone.removeHost(host.id),
-                            "ลบโฮสต์แล้ว",
-                          )
-                        }
-                      >
-                        ลบ
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </section>
-            <section className="panel">
-              <h2>เพิ่มโฮสต์</h2>
-              <label>
-                ระบบ{" "}
-                <select
-                  aria-label="ระบบ"
-                  value={hostKind}
-                  onChange={(e) => {
-                    setHostKind(e.target.value as "agent" | "stf");
-                    setStfTest("");
-                    setHostToken("");
-                  }}
-                >
-                  <option value="agent">Box Phone Agent</option>
-                  <option value="stf">DeviceFarmer STF</option>
-                </select>
-              </label>
-              <p className="muted">
-                {hostKind === "stf"
-                  ? "ใช้ URL หลักและ access token จาก Settings → Keys ของ STF หลังเพิ่มโฮสต์ให้เข้าสู่ระบบควบคุมด้วยบัญชีเดียวกัน"
-                  : "ใช้ HTTPS และ token ของ Agent"}{" "}
-                ข้อมูลรับรองอยู่ในหน่วยความจำระหว่างเปิดแอป
-              </p>
-              <label className="field-label">ชื่อโฮสต์</label>
-              <input
-                value={hostName}
-                onChange={(event) => setHostName(event.target.value)}
-                placeholder="เช่น Rack A"
-              />
-              <label className="field-label">HTTPS URL</label>
-              <input
-                value={hostUrl}
-                onChange={(event) => setHostUrl(event.target.value)}
-                placeholder="https://192.168.1.20:4777"
-              />
-              <label className="field-label">
-                Token สำหรับเพิ่มหรือเชื่อมต่อใหม่
-              </label>
-              <input
-                value={hostToken}
-                onChange={(event) => setHostToken(event.target.value)}
-                type="password"
-                placeholder={
-                  hostKind === "stf" ? "STF access token" : "Agent token"
-                }
-              />
-              {hostKind === "stf" && (
-                <>
-                  <button
-                    className="button"
-                    onClick={async () => {
-                      try {
-                        const r = await window.boxPhone.testStf({
-                          name: hostName,
-                          url: hostUrl,
-                          token: hostToken,
-                        });
-                        setStfTest("พบ Android " + r.count + " เครื่อง");
-                      } catch (e) {
-                        setStfTest(String(e));
-                      }
-                    }}
-                  >
-                    ทดสอบการเชื่อมต่อ STF
-                  </button>
-                  <p role="status">{stfTest}</p>
-                </>
-              )}
-              <button
-                className="button primary"
-                onClick={() =>
-                  perform(
-                    () =>
-                      window.boxPhone
-                        .addHost({
-                          name: hostName,
-                          kind: hostKind,
-                          url: hostUrl,
-                          token: hostToken,
-                        })
-                        .then(() => setHostToken("")),
-                    "เพิ่มโฮสต์แล้ว",
-                  )
-                }
-              >
-                เชื่อมต่อโฮสต์
-              </button>
-              <div className="help-text">
-                หลังเปิดแอปใหม่ ต้องใส่ token อีกครั้งสำหรับโฮสต์เดิม
-                ข้อมูลเครื่องจะไม่ถูกลบ
-              </div>
-            </section>
-          </div>
-        )}
+        {page === "hosts" && <HostsPage snapshot={snapshot} perform={perform} />}
         {page === "settings" && snapshot?.settings.sharedMode && (
           <button
             className="button"
             onClick={async () => {
-              await window.boxPhone.logout();
-              location.reload();
+              await window.boxFleet.logout();
+              onReset();
             }}
           >
             ออกจากระบบ
           </button>
         )}
+        {page === "settings" && (
+          <nav className="settings-tabs" role="tablist" aria-label="หมวดตั้งค่า">
+            {([
+              ["general", "ทั่วไป"],
+              ["display", "จอและงาน"],
+              ["shortcuts", "คีย์ลัด"],
+              ["data", "ข้อมูลและการสำรอง"],
+            ] as const).map(([id, label]) => (
+              <button key={id} type="button" role="tab" aria-selected={settingsSection === id} onClick={() => setSettingsSection(id)}>{label}</button>
+            ))}
+          </nav>
+        )}
         {page === "settings" && snapshot && (
           <Preferences
             settings={snapshot.settings}
+            section={settingsSection}
+            adbKeyConfigured={snapshot.tools.adbKeyConfigured}
+            simulator={snapshot.simulator}
+            authorization={{
+              ready: snapshot.devices.filter((device) => device.hostId === "local" && device.state === "device").length,
+              unauthorized: snapshot.devices.filter((device) => device.hostId === "local" && device.state === "unauthorized").length,
+            }}
+            onKeyChanged={() => {
+              window.boxFleet.snapshot().then(setSnapshot).catch((error) => setNotice(String(error)));
+              setNotice("ADB server รีสตาร์ตแล้ว ตรวจสถานะ authorization ของแต่ละเครื่อง");
+            }}
             save={(v) =>
-              perform(() => window.boxPhone.setSettings(v), "บันทึกแล้ว")
+              perform(() => window.boxFleet.setSettings(v), "บันทึกแล้ว")
             }
           />
         )}
-        {page === "hosts" && (
-          <>
-            <Wireless
-              hosts={snapshot?.hosts.filter((h) => h.kind !== "stf") || []}
-            />
-            <details className="panel">
-              <summary>ทรัพยากรโฮสต์</summary>
-              {snapshot?.hosts.map((h) => (
-                <div key={h.id}>
-                  <strong>
-                    {h.name} · {formatTime(h.lastSeen)}
-                  </strong>
-                  <pre>
-                    {JSON.stringify(
-                      h.id === "local" ? snapshot.metrics : h.metrics,
-                      null,
-                      2,
-                    )}
-                  </pre>
-                </div>
-              ))}
-              <p>
-                CPU และ GPU เป็นเปอร์เซ็นต์ RAM เป็น MiB
-                เครือข่ายเป็นไบต์สะสมจาก netstat ส่วน USB เป็นจำนวนอุปกรณ์จาก
-                ioreg ค่า null หมายถึงอ่านไม่ได้
-              </p>
-            </details>
-          </>
-        )}
-        {page === "settings" && (
-          <div className="two-columns">
+        {page === "settings" && settingsSection === "display" && (
+          <div className="settings-extra">
             <section className="panel">
-              <h2>การแสดงภาพและงาน</h2>
-              <label className="field-label">ช่วงอัปเดตภาพย่อ</label>
+              <h2>การอัปเดตภาพและคิว</h2>
+              <label className="field-label" htmlFor="setting-thumbnail-interval">ช่วงอัปเดตภาพย่อ</label>
               <select
+                id="setting-thumbnail-interval"
                 value={snapshot?.settings.thumbnailInterval || 5000}
                 onChange={(event) =>
                   perform(
                     () =>
-                      window.boxPhone.setSettings({
+                      window.boxFleet.setSettings({
                         thumbnailInterval: Number(event.target.value),
                       }),
                     "บันทึกแล้ว",
@@ -2337,14 +2519,16 @@ function App() {
                 <option value="5000">5 วินาที</option>
                 <option value="10000">10 วินาที</option>
                 <option value="30000">30 วินาที</option>
+                {snapshot?.settings.thumbnailInterval && ![2000, 5000, 10000, 30000].includes(snapshot.settings.thumbnailInterval) && <option value={snapshot.settings.thumbnailInterval}>{snapshot.settings.thumbnailInterval} ms (ค่าที่บันทึกไว้)</option>}
               </select>
-              <label className="field-label">จำนวนงานพร้อมกันสูงสุด</label>
+              <label className="field-label" htmlFor="setting-max-concurrent">จำนวนงานพร้อมกันสูงสุด</label>
               <select
+                id="setting-max-concurrent"
                 value={snapshot?.settings.maxConcurrent || 8}
                 onChange={(event) =>
                   perform(
                     () =>
-                      window.boxPhone.setSettings({
+                      window.boxFleet.setSettings({
                         maxConcurrent: Number(event.target.value),
                       }),
                     "บันทึกแล้ว",
@@ -2356,21 +2540,21 @@ function App() {
                 <option value="8">8</option>
                 <option value="16">16</option>
                 <option value="32">32</option>
+                {snapshot?.settings.maxConcurrent && ![2, 4, 8, 16, 32].includes(snapshot.settings.maxConcurrent) && <option value={snapshot.settings.maxConcurrent}>{snapshot.settings.maxConcurrent} (ค่าที่บันทึกไว้)</option>}
               </select>
-              <div className="setting-meta">
-                ADB: {snapshot?.tools.adb || "ไม่พบ"}
-                <br />
-                scrcpy: {snapshot?.tools.scrcpy || "ไม่พบ"}
-              </div>
             </section>
+          </div>
+        )}
+        {page === "settings" && settingsSection === "data" && (
+          <div className="settings-extra">
             <section className="panel">
-              <h2>ข้อมูลและการวินิจฉัย</h2>
+              <h2>ข้อมูลและการสำรอง</h2>
               <p className="muted">ข้อมูลสำรองไม่รวม token ของโฮสต์</p>
               <button
                 className="button full"
                 onClick={() =>
                   perform(
-                    () => window.boxPhone.exportData(),
+                    () => window.boxFleet.exportData(),
                     "ส่งออกข้อมูลแล้ว",
                   )
                 }
@@ -2381,7 +2565,7 @@ function App() {
                 className="button full"
                 onClick={() =>
                   perform(
-                    () => window.boxPhone.importData(),
+                    () => window.boxFleet.importData(),
                     "นำเข้าข้อมูลแล้ว",
                   )
                 }
@@ -2393,7 +2577,7 @@ function App() {
                 onClick={() => {
                   if (confirm("กู้ทะเบียนจากสำเนาก่อนนำเข้าครั้งล่าสุด?"))
                     perform(
-                      () => window.boxPhone.restorePrevious(),
+                      () => window.boxFleet.restorePrevious(),
                       "กู้คืนแล้ว",
                     );
                 }}
@@ -2404,16 +2588,37 @@ function App() {
                 className="button full"
                 onClick={() =>
                   perform(
-                    () => window.boxPhone.diagnostics(),
+                    () => window.boxFleet.diagnostics(),
                     "บันทึกข้อมูลวินิจฉัยแล้ว",
                   )
                 }
               >
                 บันทึกข้อมูลวินิจฉัย
               </button>
+              <label className="field-label" htmlFor="diagnostic-range">ช่วง log วินิจฉัย</label>
+              <select id="diagnostic-range" value={diagnosticHours} onChange={(event) => setDiagnosticHours(Number(event.target.value) as 24 | 168 | 336)}>
+                <option value={24}>24 ชั่วโมงล่าสุด</option>
+                <option value={168}>7 วันล่าสุด</option>
+                <option value={336}>14 วันล่าสุด</option>
+              </select>
+              <button className="button full" disabled={snapshot?.settings.sharedMode && sessionRole !== "admin"}
+                title={snapshot?.settings.sharedMode && sessionRole !== "admin" ? "ต้องใช้สิทธิ์ admin เพื่อส่งออก log วินิจฉัย" : "ส่งออกเหตุการณ์ที่คัดข้อมูลอ่อนไหวแล้ว"}
+                onClick={() => perform(
+                () => window.boxFleet.exportDiagnosticLog(diagnosticHours),
+                "ส่งออก log วินิจฉัยแล้ว",
+              )}>ส่งออก log วินิจฉัย</button>
+              <p className="muted">ไฟล์อาจมีรหัสเครื่องหรือรหัสผู้ใช้แบบแทนค่า ส่งให้เฉพาะผู้เกี่ยวข้อง</p>
+              {snapshot?.diagnosticStatus && (
+                <p className="muted">สถานะ log: {snapshot.diagnosticStatus.writable ? "เขียนได้ตามการตรวจล่าสุด" : "พบการเขียนไม่สำเร็จ"}
+                  {snapshot.diagnosticStatus.writeFailures > 0 && ` · เขียนไม่สำเร็จ ${snapshot.diagnosticStatus.writeFailures} เหตุการณ์`}
+                  {snapshot.diagnosticStatus.queueDropped > 0 && ` · คิวเต็ม ตัด ${snapshot.diagnosticStatus.queueDropped} เหตุการณ์`}
+                  {snapshot.diagnosticStatus.previousRunIncompleteObserved && " · พบ marker ว่าแอปรอบก่อนยังไม่บันทึกการปิดสมบูรณ์ (ไม่ทราบสาเหตุ)"}
+                </p>
+              )}
               <div className="setting-meta">
                 หน่วยความจำแอป {snapshot?.metrics.memoryMb || 0} MB · ทำงานมา{" "}
                 {snapshot?.metrics.uptimeSeconds || 0} วินาที
+                <br />ADB: {snapshot?.tools.adb || "ไม่พบ"} · scrcpy: {snapshot?.tools.scrcpy || "ไม่พบ"}
               </div>
             </section>
           </div>
@@ -2474,7 +2679,7 @@ function App() {
                     connectionId={focused.connectionId}
                     boxSession={focused.boxSession}
                     onWheel={wheelGesture}
-                    settings={snapshot.settings}
+                    settings={{ ...snapshot.settings, fps: focusFps }}
                     count={setStreams}
                     rotation={rotation}
                     startGesture={startGesture}
@@ -2513,7 +2718,22 @@ function App() {
                     XCUITest session ของ iPhone เครื่องนี้
                   </p>
                 )}
+                {focused.platform?.startsWith("iOS") && (
+                  <p className="muted">iOS รุ่นนี้มีภาพนิ่งตาม session ที่พร้อม แต่ยังไม่มีจอสด การอัดวิดีโอ การติดตั้ง IPA หรือส่งไฟล์ผ่าน UI</p>
+                )}
                 <div className="button-row">
+                  <select aria-label="FPS จอสดเครื่องนี้" value={focusFps} onChange={(event) => setFocusFps(Number(event.target.value))}>
+                    {[5, 10, 20, ...(focused.capabilities?.includes("fps-60") ? [60] : [])].map((fps) =>
+                      <option key={fps} value={fps}>เป้าหมาย {fps} fps</option>)}
+                  </select>
+                  <button className="button" disabled={!canStream(focused) || focused.source === "DeviceFarmer STF" || snapshot?.simulator}
+                    title="ตรวจเฟรมต้นทางบนเครื่องจริงประมาณ 2 วินาที แล้วเปิด 60 fps เมื่อวัดได้อย่างน้อย 55 fps"
+                    onClick={() => perform(async () => {
+                      const result = await window.boxFleet.probe60({ deviceId: focused.id, connectionId: focused.connectionId });
+                      if (!result.supported) throw Error(`${result.reason} · วัดได้ ${result.measuredFps} fps`);
+                      setFocusFps(60);
+                      return result;
+                    }, "ตรวจเฟรมต้นทางผ่านแล้ว เปิดตัวเลือก 60 fps")}>ตรวจ 60 fps</button>
                   <button
                     className="button"
                     disabled={
@@ -2521,6 +2741,7 @@ function App() {
                       focused.platform?.startsWith("iOS") ||
                       focused.state !== "device"
                     }
+                    title={focused.platform?.startsWith("iOS") ? "ยังไม่มี iOS live media pipeline; ภาพนิ่งไม่ใช่จอสด" : "เปิดภาพสดจาก provider ที่รองรับ"}
                     onClick={() =>
                       setLiveId(liveId === focusId ? "" : focused.id)
                     }
@@ -2583,13 +2804,13 @@ function App() {
                     " · " +
                       (focused.stfOwner || "ว่าง") +
                       " · " +
-                      (focused.boxOwner || "ยังไม่มีผู้จองใน Box Phone")}
+                      (focused.boxOwner || "ยังไม่มีผู้จองใน BoxFleet")}
                 </p>
                 {focused.providerName &&
                   can(focused, "home") &&
                   !can(focused, "text") && (
                     <p>
-                      ติดตั้ง Box Phone Input
+                      ติดตั้ง BoxFleet Input
                       เพื่อยืนยันข้อความที่พิมพ์และรับไฟล์บน Android 10 ขึ้นไป
                     </p>
                   )}
@@ -2606,7 +2827,7 @@ function App() {
                       className="button"
                       onClick={() =>
                         perform(
-                          () => window.boxPhone.selectRoute(focused.id),
+                          () => window.boxFleet.selectRoute(focused.id),
                           "เลือกเส้นทางหลักแล้ว",
                         )
                       }
@@ -2617,7 +2838,7 @@ function App() {
                       className="button"
                       onClick={() =>
                         perform(
-                          () => window.boxPhone.selectRoute(focused.id, true),
+                          () => window.boxFleet.selectRoute(focused.id, true),
                           "ยืนยันเครื่องแยกแล้ว",
                         )
                       }
@@ -2637,7 +2858,7 @@ function App() {
                         )
                       )
                         perform(
-                          () => window.boxPhone.confirmNew(focused.id),
+                          () => window.boxFleet.confirmNew(focused.id),
                           "ยืนยันเครื่องใหม่แล้ว",
                         );
                     }}
@@ -2655,7 +2876,7 @@ function App() {
                       if (event.target.value !== (focused.name || ""))
                         perform(
                           () =>
-                            window.boxPhone.setDevice({
+                            window.boxFleet.setDevice({
                               id: focused.id,
                               name: event.target.value,
                             }),
@@ -2669,7 +2890,7 @@ function App() {
                     onChange={(event) =>
                       perform(
                         () =>
-                          window.boxPhone.setDevice({
+                          window.boxFleet.setDevice({
                             id: focused.id,
                             groupId: event.target.value || null,
                           }),
@@ -2684,6 +2905,22 @@ function App() {
                       </option>
                     ))}
                   </select>
+                  <label className="field-label">หมายเลขช่องในทะเบียน (1–200)</label>
+                  <input
+                    type="number"
+                    aria-label="หมายเลขช่องในทะเบียน"
+                    min="1"
+                    max="200"
+                    defaultValue={focused.slot || ""}
+                    key={`${focused.id}-slot`}
+                    onBlur={(event) => {
+                      const slot = event.target.value ? Number(event.target.value) : null;
+                      if (slot !== (focused.slot || null)) perform(
+                        () => window.boxFleet.setDevice({ id: focused.id, slot }),
+                        "บันทึกหมายเลขช่องแล้ว",
+                      );
+                    }}
+                  />
                   <label className="field-label">ตำแหน่งกล่อง/ช่อง</label>
                   <input
                     defaultValue={focused.location || ""}
@@ -2692,7 +2929,7 @@ function App() {
                       if (event.target.value !== (focused.location || ""))
                         perform(
                           () =>
-                            window.boxPhone.setDevice({
+                            window.boxFleet.setDevice({
                               id: focused.id,
                               location: event.target.value,
                             }),
@@ -2712,7 +2949,7 @@ function App() {
                       if (tags.join(",") !== (focused.tags || []).join(","))
                         perform(
                           () =>
-                            window.boxPhone.setDevice({ id: focused.id, tags }),
+                            window.boxFleet.setDevice({ id: focused.id, tags }),
                           "บันทึกแท็กแล้ว",
                         );
                     }}
@@ -2726,7 +2963,7 @@ function App() {
                       if (event.target.value !== (focused.note || ""))
                         perform(
                           () =>
-                            window.boxPhone.setDevice({
+                            window.boxFleet.setDevice({
                               id: focused.id,
                               note: event.target.value,
                             }),
@@ -2745,7 +2982,7 @@ function App() {
                   }
                   onClick={() =>
                     perform(
-                      () => window.boxPhone.reserve(focused.id, 15),
+                      () => window.boxFleet.reserve(focused.id, 15),
                       "จอง 15 นาทีแล้ว",
                     )
                   }
@@ -2759,7 +2996,7 @@ function App() {
                   }
                   onClick={() =>
                     perform(
-                      () => window.boxPhone.reserve(focused.id, 0),
+                      () => window.boxFleet.reserve(focused.id, 0),
                       "คืนเครื่องแล้ว",
                     )
                   }
@@ -2789,7 +3026,7 @@ function App() {
                   disabled={!can(focused, "screenshot")}
                   onClick={() =>
                     perform(
-                      () => window.boxPhone.saveScreenshot(focused.id),
+                      () => window.boxFleet.saveScreenshot(focused.id),
                       "บันทึกภาพหน้าจอแล้ว",
                     )
                   }
@@ -2804,6 +3041,7 @@ function App() {
                     !snapshot?.tools.scrcpy ||
                     snapshot?.simulator
                   }
+                  title={focused.platform?.startsWith("iOS") ? "ยังไม่มีการอัดวิดีโอ iOS" : "MP4 ต้องใช้ scrcpy บนโฮสต์ Android local; ตรวจไฟล์หลังหยุด"}
                   onClick={() => toggleRecording(focused)}
                 >
                   {recordingIds.includes(focused.id)
@@ -2814,15 +3052,11 @@ function App() {
                   className="button full"
                   disabled={
                     !can(focused, "tap") ||
-                    snapshot?.settings.sharedMode ||
-                    !snapshot?.tools.scrcpy ||
-                    focused.hostId !== "local" ||
-                    focused.platform?.startsWith("iOS") ||
-                    snapshot?.simulator
+                    !canStream(focused)
                   }
                   onClick={() =>
                     perform(
-                      () => window.boxPhone.openMirror(focused.id),
+                      () => window.boxFleet.openDetached(focused.id),
                       "เปิดหน้าต่างควบคุมแล้ว",
                     )
                   }
@@ -2831,9 +3065,32 @@ function App() {
                 </button>
                 <button
                   className="button full"
+                  disabled={!can(focused, "tap") || !canStream(focused) || !["win32", "darwin"].includes(window.boxFleet.hostPlatform)}
+                  title={["win32", "darwin"].includes(window.boxFleet.hostPlatform)
+                    ? "เปิดหน้าต่างควบคุมที่ลอยเหนือหน้าต่างอื่น"
+                    : "โหมดลอยทับรองรับ Windows และ macOS; บน Linux ใช้หน้าต่างแยกปกติ"}
+                  onClick={() => perform(() => window.boxFleet.openDetached(focused.id, true), "เปิดหน้าต่างควบคุมลอยทับแล้ว")}
+                >
+                  เปิดจอควบคุมลอยทับ ↗
+                </button>
+                <div className="button-row">
+                  {(["clipboard-copy", "clipboard-paste", "notifications-open", "notifications-close"] as const).map((type) => (
+                    <button key={type} className="button" disabled={!can(focused, type)}
+                      title={can(focused, type) ? "คำสั่งทำงานกับแอปที่อยู่หน้าจอ Android อาจไม่ยืนยันผลในแอปปลายทาง" : "Provider หรือ session ไม่รองรับคำสั่งนี้"}
+                      onClick={() => oneAction({ type })}>{actionLabel[type]}</button>
+                  ))}
+                </div>
+                <button className="button full" disabled={!can(focused, "text")}
+                  title={can(focused, "text") ? "อ่าน clipboard คอมเมื่อกด แล้วส่งไปช่องที่โฟกัสบนเครื่องนี้; ไม่เก็บข้อความในประวัติ" : "Provider หรือ session ไม่รองรับการส่งข้อความ"}
+                  onClick={() => perform(() => window.boxFleet.pasteDesktopClipboard({ deviceId: focused.id,
+                    connectionId: focused.connectionId, boxSession: focused.boxSession }),
+                  "ส่งข้อความจาก clipboard คอมแล้ว ตรวจผลในช่องปลายทาง")}
+                >วางข้อความจาก clipboard คอม</button>
+                <button
+                  className="button full"
                   onClick={() =>
                     perform(async () => {
-                      await window.boxPhone.refresh();
+                      await window.boxFleet.refresh();
                     }, "รีเฟรชข้อมูลแล้ว")
                   }
                 >
@@ -2845,8 +3102,21 @@ function App() {
                     <input
                       type="checkbox"
                       checked={sync}
-                      disabled={!selected.length}
-                      onChange={(e) => setSync(e.target.checked)}
+                      disabled={!selected.length || !focused || !selected.includes(focused.id)}
+                      onChange={(e) => {
+                        if (!e.target.checked) {
+                          setSync(false);
+                          syncKey.current = "";
+                          return;
+                        }
+                        const rows = selected.map((id) => devices.find((d) => d.id === id));
+                        if (rows.some((d) => !d || d.state !== "device" || !d.connectionId))
+                          return setNotice("เลือกเฉพาะเครื่องที่เชื่อมต่อแล้ว");
+                        if (!window.confirm("เปิดซิงก์คำสั่งกับเครื่องต่อไปนี้จนกว่าจะปิดหรือเปลี่ยนการเลือก?\n" + rows.map((d) => d?.serial).join("\n")))
+                          return;
+                        syncKey.current = selectedConnectionKey();
+                        setSync(true);
+                      }}
                     />{" "}
                     ใช้เครื่องนี้เป็นเครื่องหลัก ซิงก์กับ {selected.length}{" "}
                     เครื่อง
@@ -2855,9 +3125,13 @@ function App() {
                     <input
                       type="checkbox"
                       checked={recordMacro}
-                      onChange={(e) => setRecordMacro(e.target.checked)}
+                      onChange={(e) => {
+                        setRecordMacro(e.target.checked);
+                        lastRecordedAt.current = 0;
+                        lastRecordedDevice.current = "";
+                      }}
                     />{" "}
-                    บันทึกคำสั่งลง Macro
+                    บันทึกคำสั่งลง Macro (กด F2 เพื่อจบ)
                   </label>
                   <div className="button-row">
                     {["helper-status", "helper-install", "helper-remove"].map(
@@ -2877,10 +3151,10 @@ function App() {
                             try {
                               const r =
                                 op === "helper-install"
-                                  ? await window.boxPhone.helperInstall(
+                                  ? await window.boxFleet.helperInstall(
                                       focused.id,
                                     )
-                                  : await window.boxPhone.action({
+                                  : await window.boxFleet.action({
                                       deviceId: focused.id,
                                       action: { type: op },
                                     });
@@ -2949,9 +3223,28 @@ function App() {
                     </button>
                   </div>
                   <div className="button-row">
+                    <button className="button" disabled={!can(focused, "app-list")} onClick={() => appQuery("app-list")}>รายการแอป</button>
+                    <button className="button" disabled={!can(focused, "app-foreground")} onClick={() => appQuery("app-foreground")}>แอปหน้าจอ</button>
+                  </div>
+                  {foregroundApp && <p className="muted">หน้าจอ: {foregroundApp}</p>}
+                  {installedApps.length > 0 && <select aria-label="แอปที่ติดตั้ง" value="" onChange={(event) => setPackageInput(event.target.value)}>
+                    <option value="">เลือกแอปจากรายการ ({installedApps.length})</option>
+                    {installedApps.map((pkg) => <option key={pkg} value={pkg}>{pkg}</option>)}
+                  </select>}
+                  <div className="button-row">
+                    <button className="button" disabled={!can(focused, "app-stop") || !packageInput} onClick={() => appMutation("app-stop")}>หยุดแอป</button>
+                    <button className="button" disabled={!can(focused, "app-clear") || !packageInput} onClick={() => appMutation("app-clear")}>ล้างข้อมูลแอป</button>
+                    <button className="button" disabled={!can(focused, "app-uninstall") || !packageInput} onClick={() => appMutation("app-uninstall")}>ถอนติดตั้ง</button>
+                    <button className="button" disabled={!can(focused, "app-export-bundle") || !packageInput || focused.platform?.startsWith("iOS") || snapshot?.simulator} title={can(focused, "app-export-bundle") ? "บันทึก base และ split APK พร้อม SHA-256 ในโฟลเดอร์ที่เลือก" : "Provider หรือ session ไม่รองรับการส่งออก APK"} onClick={() => perform(
+                      () => window.boxFleet.exportApp({ deviceId: focused.id, package: packageInput.trim(), connectionId: focused.connectionId }),
+                      "บันทึกชุด APK พร้อม manifest แล้ว",
+                    )}>ส่งออก APK</button>
+                  </div>
+                  <div className="button-row">
                     <button
                       className="button"
                       disabled={!can(focused, "install")}
+                      title={focused.platform?.startsWith("iOS") ? "ยังไม่มีการตรวจ signing/UDID และติดตั้ง IPA ในเส้นทางนี้" : "Provider หรือสิทธิ์ต้องรองรับ APK"}
                       onClick={() => fileAction("install", false)}
                     >
                       ติดตั้ง APK
@@ -2959,6 +3252,7 @@ function App() {
                     <button
                       className="button"
                       disabled={!can(focused, "push")}
+                      title={focused.platform?.startsWith("iOS") ? "ยังไม่มีเส้นทางส่งไฟล์ iOS ที่ยืนยันผลปลายทาง" : "Provider หรือสิทธิ์ต้องรองรับการส่งไฟล์"}
                       onClick={() => fileAction("push", false)}
                     >
                       ส่งไฟล์
@@ -2974,4 +3268,9 @@ function App() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<App />);
+function Root() {
+  const [sessionEpoch, setSessionEpoch] = useState(0);
+  return <App key={sessionEpoch} onReset={() => setSessionEpoch((value) => value + 1)} />;
+}
+
+createRoot(document.getElementById("root")!).render(<Root />);

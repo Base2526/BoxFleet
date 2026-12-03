@@ -1,0 +1,17 @@
+{
+  "mode": "sim",
+  "version": "0.3.7",
+  "frames": {
+    "firstSequence": 2,
+    "sequence": 3,
+    "frameTime": 1796303546069,
+    "firstFrameMs": 114,
+    "width": 360,
+    "height": 800,
+    "objectFit": "contain"
+  },
+  "status": "● จอสด\n20:12:26\n10 fps",
+  "staleRecovered": true,
+  "focusReturned": true,
+  "thumbnailRestored": true
+}

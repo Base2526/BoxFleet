@@ -1,7 +1,8 @@
 const { execFile } = require("node:child_process");
 const { promisify } = require("node:util");
 const run = promisify(execFile);
-let cached = { gpu: null, usb: null, network: null };
+let cached = { gpu: null, usb: null, network: null, usbThroughput: null,
+  usbSource: "ระบบปฏิบัติการนี้ไม่มีตัวนับอัตรารับส่ง USB ที่ตรวจสอบแล้ว" };
 let updated = 0,
   pending;
 async function refresh() {

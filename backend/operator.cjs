@@ -19,7 +19,11 @@ function startOperator(c, file) {
   const server = https.createServer(
     { cert: fs.readFileSync(config.cert), key: fs.readFileSync(config.key) },
     async (req, res) => {
+      const feature = { "/v1/preview": "operator_preview", "/v1/batch": "operator_batch",
+        "/v1/macro": "operator_macro", "/v1/reserve": "operator_reserve" }[req.url];
+      let stage = "authorization";
       const reply = (n, v) => {
+        if (feature && n < 300) c.log("OPERATOR_FEATURE", { feature, stage: "completed", outcome: "succeeded", actorId: actor?.id });
         res.writeHead(n, {
           "content-type": "application/json",
           "cache-control": "no-store",
@@ -29,7 +33,10 @@ function startOperator(c, file) {
       let actor;
       try {
         actor = authenticate(req.headers.authorization, accounts);
+        stage = "validation";
       } catch {
+        c.log("OPERATOR_ACCESS_DENIED", { outcome: "denied", reasonCode: "session" });
+        if (feature) c.log("OPERATOR_FEATURE", { feature, stage, outcome: "denied", reasonCode: "session" });
         return reply(401, { error: "กรุณายืนยันตัวตน" });
       }
       try {
@@ -59,10 +66,12 @@ function startOperator(c, file) {
           }
           const input = JSON.parse(data);
           if (req.url === "/v1/reserve") {
+            stage = "dispatch";
             await c.reserve(input.deviceId, input.minutes);
             return reply(200, { ok: true });
           }
           if (req.url === "/v1/preview") {
+            stage = "dispatch";
             const rows = c.preview(input);
             if (actor.role === "viewer")
               for (const row of rows)
@@ -87,12 +96,15 @@ function startOperator(c, file) {
             throw Error("คำสั่งนี้ต้องใช้หน้าจอผู้ดูแล");
           if (input.deviceIds.length > 1 && input.confirm !== true)
             throw Error("กรุณาตรวจรายชื่อและยืนยัน");
+          stage = "dispatch";
           return reply(
             202,
             input.macroId ? await c.runMacro(input) : await c.batch(input),
           );
         });
       } catch (e) {
+        c.log("OPERATOR_REQUEST_REJECTED", { outcome: "failed", reasonCode: "unknown", actorId: actor.id });
+        if (feature) c.log("OPERATOR_FEATURE", { feature, stage, outcome: "failed", reasonCode: "unknown", actorId: actor.id });
         reply(403, { error: e.message });
       }
     },

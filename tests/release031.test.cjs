@@ -382,7 +382,7 @@ test("old remote Agent cannot serve unbound live media; other supported commands
     calls++;
     return { result: "ok" };
   };
-  await assert.rejects(c.media({ op: "open", deviceId: d.id }), /0.3.1/);
+  await assert.rejects(c.media({ op: "open", deviceId: d.id }), /BoxFleet Agent.*ยืนยันเครื่อง/);
   assert.equal(calls, 0);
   await c.action(d.id, { type: "home" });
   assert.equal(calls, 1);

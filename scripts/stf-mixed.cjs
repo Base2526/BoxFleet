@@ -15,7 +15,7 @@ const { _electron } = require("playwright-core"),
     app = await _electron.launch({
       executablePath: exe,
       args: ["--user-data-dir=" + dir],
-      env: { ...process.env, BOX_PHONE_SIMULATOR: "" },
+      env: { ...process.env, BOXFLEET_SIMULATOR: "" },
     });
     for (const [serial, name] of [
       ["emulator-5584", "BoxStfQA"],
@@ -29,10 +29,10 @@ const { _electron } = require("playwright-core"),
       );
     }
     const w = await app.firstWindow();
-    await w.evaluate(() => window.boxPhone.refresh());
+    await w.evaluate(() => window.boxFleet.refresh());
     await w.evaluate(
       (token) =>
-        window.boxPhone.addHost({
+        window.boxFleet.addHost({
           kind: "stf",
           name: "STF QA",
           url: "http://127.0.0.1:17101",
@@ -43,7 +43,7 @@ const { _electron } = require("playwright-core"),
     const deadline = Date.now() + 45000;
     for (;;) {
       const status = await w.evaluate(async () => {
-        const s = await window.boxPhone.snapshot();
+        const s = await window.boxFleet.snapshot();
         return {
           ios: s.devices.some(
             (d) => d.platform === "iOS" && d.state === "device",
@@ -60,7 +60,7 @@ const { _electron } = require("playwright-core"),
       await new Promise((r) => setTimeout(r, 700));
     }
     const result = await w.evaluate(async () => {
-      const api = window.boxPhone,
+      const api = window.boxFleet,
         s = await api.snapshot(),
         ios = s.devices.find(
           (d) => d.platform === "iOS" && d.state === "device",
@@ -122,7 +122,7 @@ const { _electron } = require("playwright-core"),
     await w.locator("nav button").filter({ hasText: "โฮสต์" }).click();
     await labLogin(app, w);
     result.macro = await w.evaluate(async () => {
-      const api = window.boxPhone;
+      const api = window.boxFleet;
       const s = await api.snapshot();
       const a = s.devices.find(
         (d) =>

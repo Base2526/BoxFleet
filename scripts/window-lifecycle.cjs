@@ -10,8 +10,8 @@ async function check(executablePath) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "box-window-profile-"));
   let application;
   try {
-    const env = { ...process.env, BOX_PHONE_SIMULATOR: "2" };
-    delete env.BOX_PHONE_OPERATOR_CONFIG;
+    const env = { ...process.env, BOXFLEET_SIMULATOR: "2" };
+    delete env.BOXFLEET_OPERATOR_CONFIG;
     application = await _electron.launch({
       executablePath,
       args: ["--user-data-dir=" + dir],
@@ -31,9 +31,9 @@ async function check(executablePath) {
     let page = first;
     let cycles = 0;
     for (let i = 0; i < 3; i++) {
-      await page.waitForFunction(() => !!window.boxPhone);
+      await page.waitForFunction(() => !!window.boxFleet);
       const devices = await page.evaluate(
-        async () => (await window.boxPhone.refresh()).devices.length,
+        async () => (await window.boxFleet.refresh()).devices.length,
       );
       assert.equal(devices, 2);
       await application.evaluate(({ BrowserWindow }) =>
@@ -53,13 +53,13 @@ async function check(executablePath) {
         app.emit("activate");
       });
       page = await reopened;
-      await page.waitForFunction(() => !!window.boxPhone);
+      await page.waitForFunction(() => !!window.boxFleet);
       await page.evaluate(() => {
         window.windowTestUpdated = false;
-        window.boxPhone.onUpdate((s) => {
+        window.boxFleet.onUpdate((s) => {
           window.windowTestUpdated = s.devices.length === 2;
         });
-        return window.boxPhone.refresh();
+        return window.boxFleet.refresh();
       });
       await page.waitForFunction(() => window.windowTestUpdated, null, {
         timeout: 8000,

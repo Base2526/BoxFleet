@@ -2,6 +2,7 @@ const { execFile, spawn } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { env } = require("./env.cjs");
 
 function executable(name, extras = []) {
   const suffix = process.platform === "win32" ? ".exe" : "";
@@ -39,6 +40,19 @@ function scrcpyPath() {
       ? ["/opt/homebrew/bin/scrcpy", "/usr/local/bin/scrcpy"]
       : [],
   );
+}
+
+function inspectMp4File(file) {
+  try {
+    const stat = fs.statSync(file);
+    if (!stat.isFile() || stat.size < 16) return { exists: false, bytes: stat.size };
+    const fd = fs.openSync(file, "r");
+    try {
+      const header = Buffer.alloc(8);
+      fs.readSync(fd, header, 0, 8, 0);
+      return { exists: header.toString("ascii", 4, 8) === "ftyp", bytes: stat.size };
+    } finally { fs.closeSync(fd); }
+  } catch { return { exists: false, bytes: 0 }; }
 }
 
 function run(file, args, options = {}) {
@@ -87,13 +101,26 @@ function validatePoint(n) {
   return String(n);
 }
 
+function mediaIndexConfirmed(output, name, bytes) {
+  if (!/^[a-zA-Z0-9_.-]+$/.test(name) || !Number.isSafeInteger(bytes)) return false;
+  return String(output).split(/\r?\n/).some((line) =>
+    /^Row:\s*\d+\s/.test(line) &&
+    /\b_id=\d+\b/.test(line) &&
+    line.includes(`/DCIM/${name},`) &&
+    new RegExp(`\\b_size=${bytes}(?:,|\\s|$)`).test(line));
+}
+
 class AdbProvider {
   constructor() {
     this.mirrors = new Map();
     this.recordings = new Map();
   }
   get tools() {
-    return { adb: adbPath(), scrcpy: scrcpyPath() };
+    return {
+      adb: adbPath(),
+      scrcpy: scrcpyPath(),
+      adbKeyConfigured: Boolean(process.env.ADB_VENDOR_KEYS || fs.existsSync(path.join(os.homedir(), ".android", "adbkey"))),
+    };
   }
   async list() {
     const adb = adbPath();
@@ -169,6 +196,51 @@ class AdbProvider {
     const adb = adbPath();
     if (!adb) throw new Error("ADB not found");
     const prefix = transportId ? ["-t", String(transportId)] : ["-s", serial];
+    if (action.type === "app-list") {
+      const output = await run(adb, [...prefix, "shell", "pm", "list", "packages", "-3"], { timeout: 10000 });
+      const lines = output.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+      if (lines.some((line) => !/^package:[a-zA-Z0-9_.]+$/.test(line)))
+        throw Error("Android ไม่ยืนยันรายการแอป: " + output.slice(0, 200));
+      return lines.map((line) => line.slice(8)).sort().join("\n");
+    }
+    if (action.type === "app-foreground") {
+      const output = await run(adb, [...prefix, "shell", "dumpsys", "activity", "activities"], { timeout: 10000 });
+      const pkg = output.match(/mResumedActivity:[^\n]*?\s([a-zA-Z0-9_.]+)\/[a-zA-Z0-9_.$]+/)?.[1] ||
+        output.match(/topResumedActivity=[^\n]*?\s([a-zA-Z0-9_.]+)\/[a-zA-Z0-9_.$]+/)?.[1];
+      if (!pkg) throw Error("Android ไม่ยืนยันแอปที่อยู่หน้าจอ");
+      return pkg;
+    }
+    if (["app-stop", "app-clear", "app-uninstall", "app-export"].includes(action.type) &&
+        !/^[a-zA-Z][\w]*(\.[a-zA-Z][\w]*)+$/.test(action.package || ""))
+      throw Error("Package ไม่ถูกต้อง");
+    if (action.type === "app-export-bundle") {
+      const bundle = require("./apk-export.cjs");
+      if (!bundle.packageName.test(action.package || "")) throw Error("Package ไม่ถูกต้อง");
+      const paths = bundle.parsePaths(await run(adb, [...prefix, "shell", "pm", "path", action.package], { timeout: 10000 }));
+      let total = 0;
+      const parts = [];
+      for (const source of paths) {
+        const bytes = await run(adb, [...prefix, "exec-out", "cat", source], { timeout: 120000, binary: true, maxBuffer: bundle.maxPart + 1024 });
+        total += bytes.length;
+        if (!bytes.length || bytes.length > bundle.maxPart || total > bundle.maxTotal)
+          throw Error("ชุด APK เกินขนาดที่รองรับ");
+        parts.push({ name: path.posix.basename(source), bytes: bytes.toString("base64"),
+          sha256: require("node:crypto").createHash("sha256").update(bytes).digest("hex") });
+      }
+      const stillPresent = (await this.list()).some((item) => item.serial === serial && item.state === "device" &&
+        (!transportId || item.transportId === String(transportId)));
+      if (!stillPresent) throw Error("การเชื่อมต่อเปลี่ยนระหว่างส่งออก APK");
+      return parts;
+    }
+    if (action.type === "app-export") {
+      if (typeof action.file !== "string" || !path.isAbsolute(action.file) || path.extname(action.file).toLowerCase() !== ".apk")
+        throw Error("ไฟล์ปลายทาง APK ไม่ถูกต้อง");
+      const output = await run(adb, [...prefix, "shell", "pm", "path", action.package], { timeout: 10000 });
+      const apk = output.split(/\r?\n/).find((line) => line.startsWith("package:") && /\/base\.apk$/.test(line.trim()))?.slice(8);
+      if (!apk || !/^\/[a-zA-Z0-9_./~+=-]+\.apk$/.test(apk) || apk.includes(".."))
+        throw Error("ไม่พบ base APK ของแอปนี้");
+      return String(await run(adb, [...prefix, "pull", apk, action.file], { timeout: 120000 })).trim();
+    }
     if (action.type === "element") {
       const remote =
         "/data/local/tmp/box-" + require("crypto").randomUUID() + ".xml";
@@ -226,6 +298,18 @@ class AdbProvider {
       case "volume-down":
         args = ["shell", "input", "keyevent", "25"];
         break;
+      case "clipboard-copy":
+        args = ["shell", "input", "keyevent", "278"];
+        break;
+      case "clipboard-paste":
+        args = ["shell", "input", "keyevent", "279"];
+        break;
+      case "notifications-open":
+        args = ["shell", "cmd", "statusbar", "expand-notifications"];
+        break;
+      case "notifications-close":
+        args = ["shell", "cmd", "statusbar", "collapse"];
+        break;
       case "tap":
         args = [
           "shell",
@@ -281,7 +365,7 @@ class AdbProvider {
               unknown: true,
             });
           if (!result.includes("boxResult=verified"))
-            throw Error("ตรวจ Box Phone Input และเลือกช่องที่อนุญาตให้แก้ข้อความ");
+            throw Error("ตรวจ BoxFleet Input และเลือกช่องที่อนุญาตให้แก้ข้อความ");
           return "ตรวจข้อความในช่องกรอกแล้ว";
         }
         args = ["shell", "input", "text", value.replaceAll(" ", "%s")];
@@ -309,6 +393,15 @@ class AdbProvider {
         args = ["shell", "monkey", "-p", action.package, "1"];
         break;
       }
+      case "app-stop":
+        args = ["shell", "am", "force-stop", action.package];
+        break;
+      case "app-clear":
+        args = ["shell", "pm", "clear", action.package];
+        break;
+      case "app-uninstall":
+        args = ["uninstall", action.package];
+        break;
       case "install": {
         const file = String(action.file || "");
         if (
@@ -328,13 +421,17 @@ class AdbProvider {
           !fs.statSync(file).isFile()
         )
           throw new Error("Choose an existing file");
-        args = ["push", file, `/sdcard/Download/${path.basename(file)}`];
+        if (action.mediaScan && !/\.(?:jpe?g|png|gif|webp|mp4|mov|mkv)$/i.test(file))
+          throw Error("คลังสื่อรองรับเฉพาะรูปและวิดีโอ");
+        if (action.mediaScan && !/^[a-zA-Z0-9_.-]+$/.test(path.basename(file)))
+          throw Error("ชื่อไฟล์คลังสื่อต้องใช้อักษรอังกฤษ ตัวเลข จุด ขีด หรือขีดล่าง");
+        args = ["push", file, `${action.mediaScan ? "/sdcard/DCIM" : "/sdcard/Download"}/${path.basename(file)}`];
         break;
       }
       default:
         throw new Error(`Unsupported action: ${action.type}`);
     }
-    return String(
+    const result = String(
       await run(adb, [...prefix, ...args], {
         timeout: Math.min(
           120000,
@@ -350,6 +447,50 @@ class AdbProvider {
         throw error;
       }),
     ).trim();
+    if (["app-clear", "app-uninstall"].includes(action.type) && !/^Success\b/.test(result))
+      throw Error(result || "Android ไม่ยืนยันคำสั่งจัดการแอป");
+    if (action.type === "launch" && /No activities found|Error|Failure/i.test(result))
+      throw Error("Android ไม่ยืนยันการเปิดแอป: " + result.slice(0, 200));
+    if (action.type === "app-stop" && /Error|Failure|Exception/i.test(result))
+      throw Error("Android ไม่ยืนยันการหยุดแอป: " + result.slice(0, 200));
+    if (["notifications-open", "notifications-close"].includes(action.type) &&
+        /Unknown|Error|Failure|Exception/i.test(result))
+      throw Error("Android ไม่รองรับคำสั่ง notification: " + result.slice(0, 200));
+    if (action.type === "app-stop") {
+      try {
+        const processes = String(await run(adb, [...prefix, "shell", "ps", "-A"], { timeout: 10000 }));
+        const active = processes.split(/\r?\n/).slice(1).some((line) => {
+          const name = line.trim().split(/\s+/).at(-1);
+          return name === action.package || name?.startsWith(action.package + ":");
+        });
+        if (active) throw Error("แอปยังมี process หลังสั่งหยุด");
+        return "Android ยืนยันว่าไม่พบ process ของแอป";
+      } catch (error) {
+        throw Object.assign(Error("สั่งหยุดแล้ว แต่ยืนยัน process ไม่ได้", { cause: error }), { unknown: true });
+      }
+    }
+    if (action.type === "push" && /(?:^|\n)(?:error:|failed:)/i.test(result))
+      throw Error("Android ไม่ยืนยันการส่งไฟล์: " + result.slice(0, 200));
+    if (action.type === "push" && action.mediaScan) {
+      try {
+        const name = path.basename(action.file);
+        await run(adb, [...prefix, "shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", `file:///sdcard/DCIM/${name}`], { timeout: 10000 });
+        const expectedBytes = fs.statSync(action.file).size;
+        let indexed = false;
+        for (let attempt = 0; attempt < 5 && !indexed; attempt++) {
+          const output = String(await run(adb, [...prefix, "shell", "content", "query",
+            "--uri", "content://media/external/file", "--projection", "_id:_data:_size",
+            "--where", `_data LIKE '%/DCIM/${name}'`], { timeout: 5000 }));
+          indexed = mediaIndexConfirmed(output, name, expectedBytes);
+          if (!indexed) await new Promise((resolve) => setTimeout(resolve, 300));
+        }
+        if (!indexed) throw Error("MediaStore ยังไม่ยืนยันไฟล์");
+      } catch (error) {
+        throw Object.assign(Error("ส่งไฟล์แล้ว แต่ยืนยันการเพิ่มเข้าคลังสื่อไม่ได้", { cause: error }), { unknown: true });
+      }
+      return `${result}\nMediaStore ยืนยันไฟล์แล้ว`;
+    }
+    return result;
   }
   async screenshot(serial, transport) {
     validateSerial(serial);
@@ -388,7 +529,7 @@ class AdbProvider {
         "--serial",
         serial,
         "--window-title",
-        `Box Phone · ${serial}`,
+        `BoxFleet · ${serial}`,
         "--no-audio",
       ],
       { stdio: "ignore", windowsHide: true },
@@ -425,9 +566,10 @@ class AdbProvider {
       ],
       { stdio: "ignore", windowsHide: true },
     );
-    this.recordings.set(serial, { child, file });
-    child.once("error", () => this.recordings.delete(serial));
-    child.once("exit", () => this.recordings.delete(serial));
+    const recording = { child, file, exited: false, exitCode: null };
+    this.recordings.set(serial, recording);
+    child.once("error", () => { recording.exited = true; recording.exitCode = -1; });
+    child.once("exit", (code) => { recording.exited = true; recording.exitCode = code; });
     await new Promise((resolve, reject) => {
       const cleanup = () => {
         child.off("error", onError);
@@ -436,10 +578,12 @@ class AdbProvider {
       };
       const onError = (error) => {
         cleanup();
+        this.recordings.delete(serial);
         reject(error);
       };
       const onExit = (code) => {
         cleanup();
+        this.recordings.delete(serial);
         reject(new Error(`scrcpy recording exited immediately (${code})`));
       };
       const timer = setTimeout(() => {
@@ -449,24 +593,28 @@ class AdbProvider {
       child.once("error", onError);
       child.once("exit", onExit);
     });
-    return { recording: true, file };
+    return { recording: true };
   }
   async stopRecording(serial) {
     const recording = this.recordings.get(serial);
     if (!recording) throw new Error("No active recording for this device");
-    recording.child.kill(process.platform === "win32" ? "SIGTERM" : "SIGINT");
-    await new Promise((resolve) => {
-      const timeout = setTimeout(resolve, 5000);
-      recording.child.once("exit", () => {
-        clearTimeout(timeout);
-        resolve();
+    const endedBeforeStop = recording.exited;
+    let timedOut = false;
+    if (!endedBeforeStop) {
+      recording.child.kill(process.platform === "win32" ? "SIGTERM" : "SIGINT");
+      await new Promise((resolve) => {
+        const timeout = setTimeout(() => { timedOut = true; recording.child.kill("SIGKILL"); resolve(); }, 5000);
+        recording.child.once("exit", () => { clearTimeout(timeout); resolve(); });
       });
-    });
+    }
     this.recordings.delete(serial);
+    const file = inspectMp4File(recording.file);
+    const unexpectedExitCode = recording.exitCode !== null && recording.exitCode !== 0;
     return {
       recording: false,
-      file: recording.file,
-      exists: fs.existsSync(recording.file),
+      exists: file.exists && !endedBeforeStop && !timedOut && !unexpectedExitCode,
+      bytes: file.bytes,
+      unknown: endedBeforeStop || timedOut || unexpectedExitCode,
     };
   }
   close() {
@@ -481,20 +629,25 @@ class SimProvider {
     this.count = Math.max(0, Math.min(count, 200));
   }
   get tools() {
-    return { adb: "simulator", scrcpy: "simulator" };
+    return { adb: "simulator", scrcpy: "simulator", adbKeyConfigured: false };
   }
   async list() {
-    const fault = process.env.BOX_PHONE_SIM_FAULTS;
+    const fault = env("SIM_FAULTS");
     return Array.from({ length: this.count }, (_, i) => ({
       serial: `SIM-${String(i + 1).padStart(3, "0")}`,
       state:
-        process.env.BOX_PHONE_ALL_READY !== "1" &&
+        env("ALL_READY") !== "1" &&
         i === (fault === "1" || fault === "offline" ? 0 : 7)
           ? fault === "offline"
             ? "offline"
             : "unauthorized"
           : "device",
       platform: "Android",
+      capabilities: ["detail", "screenshot", "live", "tap", "swipe", "long-press",
+        "home", "back", "recent", "power", "volume-up", "volume-down", "text", "launch",
+        "install", "push", "helper-status", "helper-remove", "element",
+        "app-list", "app-foreground", "app-stop", "clipboard-copy", "clipboard-paste",
+        "notifications-open", "notifications-close"],
       model: i % 2 ? "Pixel 8" : "Galaxy S23",
       product: "simulated",
       transportId: String(i + 1),
@@ -514,7 +667,11 @@ class SimProvider {
     if (!/^SIM-\d{3}$/.test(serial))
       throw new Error("Unknown simulated device");
     if (!action?.type) throw new Error("Invalid action");
+    if (["app-clear", "app-uninstall", "app-export", "app-export-bundle"].includes(action.type))
+      throw Error("เครื่องจำลองไม่ยืนยันการจัดการหรือส่งออก APK จริง");
     await new Promise((resolve) => setTimeout(resolve, 20));
+    if (action.type === "app-list") return "com.example.simulated\norg.example.camera";
+    if (action.type === "app-foreground") return "com.example.simulated";
     return "Simulated success";
   }
   async screenshot(serial, frame = 0) {
@@ -544,4 +701,6 @@ module.exports = {
   scrcpyPath,
   validateSerial,
   validatePoint,
+  mediaIndexConfirmed,
+  inspectMp4File,
 };

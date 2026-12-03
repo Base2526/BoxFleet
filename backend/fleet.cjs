@@ -1,5 +1,6 @@
 const { AdbProvider, SimProvider } = require("./providers.cjs");
 const { AppleProvider } = require("./apple.cjs");
+const { env } = require("./env.cjs");
 const androidCapabilities = [
   "detail",
   "screenshot",
@@ -18,6 +19,16 @@ const androidCapabilities = [
   "push",
   "helper-status",
   "helper-remove",
+  "app-list",
+  "app-foreground",
+  "app-stop",
+  "app-clear",
+  "app-uninstall",
+  "app-export-bundle",
+  "clipboard-copy",
+  "clipboard-paste",
+  "notifications-open",
+  "notifications-close",
   "element",
 ];
 class FleetProvider {
@@ -25,7 +36,7 @@ class FleetProvider {
     android = new AdbProvider(),
     apple = process.platform === "darwin"
       ? new AppleProvider({
-          sessions: JSON.parse(process.env.BOX_PHONE_IOS_SESSIONS || "{}"),
+          sessions: JSON.parse(env("IOS_SESSIONS") || "{}"),
         })
       : null,
   ) {
@@ -88,8 +99,8 @@ class FleetProvider {
   }
 }
 function createProvider() {
-  return process.env.BOX_PHONE_SIMULATOR
-    ? new SimProvider(Number(process.env.BOX_PHONE_SIMULATOR))
+  return env("SIMULATOR")
+    ? new SimProvider(Number(env("SIMULATOR")))
     : new FleetProvider();
 }
 module.exports = { FleetProvider, createProvider, androidCapabilities };

@@ -1,3 +1,71 @@
+# ตรวจรับ BoxFleet 0.3.6
+
+## รอบปรับฟีเจอร์ปัจจุบัน: Windows/Electron simulator และ loopback
+
+รอบนี้ใช้โปรไฟล์ Electron ชั่วคราว, `BOXFLEET_SIMULATOR` และ BoxFleet Agent แยกโปรเซสบน loopback เท่านั้น ไม่ได้สั่งโทรศัพท์ บอร์ด Agent/STF ในเครือข่ายจริง หรือรันขั้นภาคสนาม ผลนี้ไม่แทนหลักฐานฮาร์ดแวร์ [รายการตรวจรับภาคสนามที่ยังเปิด](field-acceptance.md)
+
+| จุดตรวจ | หลักฐานที่รันในรอบนี้ | ขอบเขต |
+| --- | --- | --- |
+| F2, หน้าต่างลอยทับ, clipboard คอม | `tests/desktop-features.test.cjs` ตรวจ shortcut, สิทธิ์/connection และไม่มีข้อความในฐานข้อมูล; `node scripts/diagnostic-ui-check.cjs` คลิก UI จริงและตรวจ `isAlwaysOnTop()` | Electron Windows simulator; clipboard เป็น fixture ใน main process ไม่อ่าน clipboard ผู้ใช้; ไม่ยืนยันการวางในแอป Android จริง |
+| WebM/MP4 | `tests/recordings.test.cjs` ตรวจ connection/session/actor, ไฟล์ว่าง/header, การทิ้ง partial และการคืนทรัพยากร; `node scripts/diagnostic-ui-check.cjs` อัด WebM ผ่าน Electron simulator UI และตรวจ header ของไฟล์ | fixture filesystem, provider จำลอง และ UI simulator; ยังไม่ตรวจ decoder, scrcpy, พื้นที่เต็มหรือ app shutdown บนอุปกรณ์จริง |
+| iPhone session | `tests/apple-presence.test.cjs` ตรวจ UDID ซ้ำก่อนภาพนิ่งและคำสั่งหลัง discovery | mock Appium; ไม่มี signed WDA หรือ iPhone ที่ได้รับอนุญาตในรอบนี้ |
+| USB throughput | `tests/desktop-features.test.cjs` ตรวจว่า null แสดง **ไม่มีข้อมูลที่ยืนยันได้** และแหล่งที่มา | ไม่ได้วัดอัตรารับส่ง USB จริง |
+| Log วินิจฉัยผ่าน Electron UI | `node scripts/diagnostic-ui-check.cjs` และ `node scripts/diagnostic-ui-check.cjs release/win-unpacked/BoxFleet.exe` เลือก 24 ชั่วโมง/7 วัน/14 วัน ส่งออก schema version 1, ตรวจฟิลด์/การคัด clipboard, Agent loopback ที่ดับก่อนส่งออก และ proxy ที่จำลองทั้ง `truncated` ที่นับจำนวนไม่ได้กับ Agent รุ่นเก่าไม่มี `/v1/diagnostic`; `scripts/diagnostic-auth-ui-check.cjs` ตรวจ viewer ถูกปฏิเสธ, ปุ่มปิด, logout ล้างสถานะ UI และ admin ส่งออกได้ | ซอร์สและ executable Windows ที่แตกแพ็กแล้วผ่านทั้งสองสคริปต์ด้วย fixture ชั่วคราว ยังไม่ตรวจ Agent รุ่นเก่าที่ติดตั้งจริง, ดิสก์ช้า หรือระบบปฏิบัติการอื่น |
+| Android/Agent/STF, ไฟล์รายช่อง, APK, 60 fps, scheduler, backup/import/restore และ wireless | ชุด Node เดิมตรวจด้วย simulator/fixture/loopback ตามแถวถัดไป; รอบนี้ไม่ได้ส่งคำสั่งไปอุปกรณ์จริง | ผล simulator ไม่ยืนยัน Gallery, 60 fps, hub, STF HTTPS/WSS/SSO หรือโทรศัพท์จริง |
+| แพ็กเกจ Windows และโปรไฟล์ทดสอบ | `npm run package:win` สร้าง NSIS 0.3.6 และ `BOX_QA_FLOW_ONLY=1 npm run acceptance -- release/win-unpacked/BoxFleet.exe` ผ่าน UI simulator/profiling รุ่นเดิมในโปรไฟล์ชั่วคราว | ตัวติดตั้งไม่ลงนาม ไม่ได้เรียก NSIS เพื่อติดตั้งทับข้อมูลผู้ใช้จริง; ผลนี้ยืนยันเฉพาะ executable ที่แตกแพ็กแล้ว |
+
+รอบแก้การรวมหลักฐาน Agent นี้ `npm run typecheck`, `npm run lint`, `npm run build` และ `npm run package:win` ผ่าน ชุดเต็ม `npm test` ผ่าน **122/122** เมื่อกำหนด `ADB_PATH` เป็น Android SDK ที่ติดตั้งในเครื่องและเพิ่ม OpenSSL จาก Git for Windows ใน PATH เฉพาะคำสั่ง; PATH เริ่มต้นยังไม่พบเครื่องมือทั้งสอง เพิ่ม `tests/diagnostic-evidence.test.cjs` สำหรับการตัดเหตุการณ์ล่าสุด, `truncated` ที่นับจำนวนไม่ได้, การคัดข้อมูลและเพดาน response การทดสอบใช้ simulator/fixture/loopback ไม่มีคำสั่งไปโทรศัพท์จริง
+
+## เกณฑ์ตรวจ log วินิจฉัยในซอร์สปัจจุบัน
+
+ระบบ log อยู่ใน `backend/diagnostic-log.cjs`, `backend/core.cjs`, `backend/agent-server.cjs`, `backend/operator.cjs` และ `electron/main.cjs` การทดสอบ Node ในตารางตรวจพฤติกรรมซอฟต์แวร์ด้วยไฟล์ชั่วคราว, simulator และ Agent บน loopback; ยังไม่ยืนยันการทำงานบน Agent/STF หรือโทรศัพท์จริงในเครือข่ายภาคสนาม `scripts/acceptance.cjs` ตรวจ UI โฮสต์/ตั้งค่าและงานจำลอง ส่วน `scripts/diagnostic-ui-check.cjs` กับ `scripts/diagnostic-auth-ui-check.cjs` ตรวจการส่งออก log ผ่าน Electron UI แยกต่างหาก
+
+| จุดตรวจ | วิธีตรวจในซอร์สปัจจุบัน | ขอบเขต |
+| --- | --- | --- |
+| schema, ข้อมูลอ่อนไหว, ขนาด/อายุไฟล์ และ export | `tests/diagnostic-log.test.cjs` ตรวจ allowlist, การแทนรหัส, การหมุน/เก็บกวาดด้วยเพดานทดสอบ, การตัดเหตุการณ์ล่าสุด, จำนวนที่ทราบว่าสูญหาย, marker รอบก่อน, คิวเต็มและ timer ระหว่างระบายคิว; ค่าใช้งานจริงในซอร์สคือ 2 MiB × 5 ไฟล์ | fixture บน filesystem ทดสอบ; ดิสก์จริงที่ช้ามากยังอาจบล็อก event loop ในการเขียน synchronous แต่ละชุด |
+| วงจรคำสั่งและ scheduler | `tests/diagnostic-log.test.cjs` กับ `tests/core.test.cjs` ตรวจ audit/journal ไม่เปลี่ยนเมื่อ log เขียนไม่ได้, `unknown` ไม่ถูกส่งซ้ำ และ `SCHEDULE_DUE` ถึงผลสุดท้าย/ข้ามรอบ/ปิด schedule | simulator; ไม่ใช่ผลบนอุปกรณ์จริง |
+| Agent แยกโปรเซส | `tests/agent.test.cjs` เปิด Agent ผ่าน loopback ตรวจ `/v1/diagnostic` ต้องมี token, เชื่อมคำสั่ง/จอสดด้วย `correlationId` และไม่ส่ง pairing code ในหลักฐาน | Agent จำลอง; wireless pairing ที่ทดสอบเป็นเส้นทางปฏิเสธของ simulator |
+| REST Operator และ renderer | `tests/operator.test.cjs` ตรวจผลฟีเจอร์กับสิทธิ์ผ่าน HTTPS fixture; `tests/diagnostic-log.test.cjs` ตรวจว่า preload ไม่มีตัวเขียน log arbitrary และ export อยู่หลังสิทธิ์ admin | ไม่ใช่การตรวจบัญชี/TLS องค์กรหรือ UI Electron แบบครบเส้นทาง |
+
+ตรวจซอฟต์แวร์ด้วย `npm run typecheck`, `npm run lint`, `npm test` และ `npm run build` ตาม [README](../README.md) โดย `npm test` ต้องมี ADB และ OpenSSL ใน `PATH`; สคริปต์ `diagnostic-auth-ui-check.cjs` ต้องมี OpenSSL ใน PATH หรือกำหนด `OPENSSL_PATH` เป็น executable ที่ติดตั้งในเครื่อง ตรวจ UI ส่งออกด้วยโปรไฟล์ simulator แยกจากข้อมูลใช้งานจริง: เปิด **ตั้งค่า → ข้อมูลและการสำรอง**, เลือกช่วง 24 ชั่วโมง/7 วัน/14 วัน, ส่งออกไปชื่อไฟล์ใหม่, ตรวจ `schemaVersion: 1`, `truncated`, `truncatedCount`, `lostEventsKnown`, `agentEvidence` และการคัดข้อมูล ทดสอบ Agent ออฟไลน์แล้วตรวจ `agentSourcesUnavailable` โดยไม่สั่งโทรศัพท์จริง ห้ามนับการตรวจขั้นนี้เป็นหลักฐานฮาร์ดแวร์; หากบันทึกผลตรวจรับรอบใหม่ให้ใช้ `BOX_QA_OUTPUT` และชื่อหลักฐานใหม่ ไม่เขียนทับผลเก่า
+
+## บันทึกย้อนหลัง: Windows และ simulator รอบหน้าโฮสต์/ตั้งค่า
+
+รอบเปลี่ยนชื่อทดสอบบน Windows x64 ด้วย simulator และโปรไฟล์ทดสอบแยก ไม่ได้สั่งโทรศัพท์หรือบอร์ดจริง ผลในตารางนี้บันทึกก่อนเพิ่มระบบ log วินิจฉัยล่าสุด จึงไม่ใช่ผลตรวจชุดทดสอบหรือ UI log ของซอร์สปัจจุบัน
+
+| รายการ | ผลที่รันจริง | ขอบเขตและหลักฐาน |
+| --- | --- | --- |
+| `npm run typecheck`, `npm run lint`, `npm run build` | ผ่าน | ซอร์ส 0.3.6 ณ รอบที่บันทึกผล |
+| `npm test` | ผ่าน 93/93 | รวม `tests/host-status.test.cjs` สำหรับสถานะ ADB/โฮสต์ และชุดทดสอบเดิม; ต้องมี ADB path และ OpenSSL ใน `PATH` |
+| `npm run acceptance` | ผ่าน UI flow 1 และโหลด 13 สถานการณ์ | [ผล BoxFleet simulator รอบหน้าโฮสต์/ตั้งค่า](evidence/boxfleet-hosts-settings-2026-12-03-verified.json); ตรวจฟอร์มเพิ่ม Agent ผ่าน loopback, สถานะโฮสต์, หมวดตั้งค่า, ค่าเดิมและโปรไฟล์, ปุ่ม Wi‑Fi/ADB key ใน simulator, เมนูย่อ/ขยายที่ 1280×800, 1920×1080 และ 920×700 โดยไม่มีปุ่มทับกัน |
+| `npm run package:win` รอบก่อนหน้า | ผ่านสำหรับซอร์สก่อนปรับหน้าโฮสต์/ตั้งค่า | `release/BoxFleet Setup 0.3.6.exe` ในหลักฐานรอบก่อนมีไอคอน F; [ผลตรวจแพ็กเกจรอบก่อน](evidence/boxfleet-icon-verification-package-2026-12-03.json) ไม่ใช่ผลตรวจ UI รอบนี้ |
+| เปิดแอปที่แพ็กเกจจากโปรไฟล์รุ่นเดิมแล้วเปิดซ้ำ | ผ่านบนโปรไฟล์ทดสอบ | ค่าธีมและเมนูเดิมถูกคัดลอกครั้งแรก ค่าใหม่คงอยู่หลังเปิดซ้ำ และไฟล์เดิมไม่เปลี่ยน; packaged UI flow รันซ้ำผ่าน; ยังไม่ได้รันตัวติดตั้งทับแอปของผู้ใช้จริง |
+
+ตัวติดตั้ง Windows ยังไม่ลงนาม และยังไม่ได้ทดสอบการติดตั้งทับรุ่นเก่าบนเครื่องผู้ใช้จริง การเปลี่ยนชื่อไม่ใช่หลักฐานตรวจ Android, Agent/STF หรือบอร์ดจริง ขั้นตอนอัปเกรดอยู่ใน [คู่มือผู้ดูแล](operations.md)
+
+## บันทึกย้อนหลัง: ฟีเจอร์ PhoneFarm ในซอร์ส 0.3.5 (Windows, simulator)
+
+ตารางนี้สรุปหลักฐานที่บันทึกไว้เมื่อ 2026-12-03 จากการรันซอฟต์แวร์ใน Windows ไม่ใช่ผลตรวจโทรศัพท์หรือบอร์ดจริง เมื่อรันตรวจรับรอบใหม่ ให้ใช้ `BOX_QA_OUTPUT` เป็นชื่อไฟล์ใหม่; `scripts/acceptance.cjs` เปิด Electron กับ simulator และสร้างไฟล์แบบไม่ทับไฟล์เดิม
+
+| รายการ | ผลที่ตรวจจริง | ขอบเขต |
+| --- | --- | --- |
+| `npm run typecheck`, `npm run lint`, `npm run build` | ผ่าน | Windows, ซอร์ส 0.3.5 ใน working tree |
+| `npm test` | ผ่าน 85/85 | กำหนด `ADB_PATH` และ OpenSSL ใน `PATH`; ชุดทดสอบใช้ simulator/fixture ไม่สั่งโทรศัพท์จริง |
+| `BOX_QA_FLOW_ONLY=1 npm run acceptance` | ผ่าน | Electron + simulator: จอว่าง, กลุ่ม, ภาพ, Home, งาน, รีสตาร์ต, สลับ A→B ระหว่างเฟรมช้า, หน้าต่างควบคุมแยก, สคริปต์จำกัด, ไฟล์สองไฟล์ต่อช่อง, ปุ่มที่ simulator ทำไม่ได้ถูกปิด และ dialog ยกเลิกแล้ว audit ไม่มีคำสั่ง |
+| `npm run acceptance` โดยตั้ง `BOX_QA_OUTPUT` | ผ่าน 14 สถานการณ์ (UI flow 1 + โหลด 13) | [ผล simulator รอบพัฒนานี้](evidence/phonefarm-simulator-2026-12-03-parity-verified.json): ทะเบียน 10/40/100/200, พร้อม/ออฟไลน์/จองโดยผู้อื่น และจอสด 8 จอ; Windows ไม่รองรับ SIGSTOP/SIGCONT จึงไม่ได้ตรวจหยุด/กลับมาของ Agent ในขั้นนี้ |
+| ไฟล์รายช่อง | ผ่าน `tests/slot-files.test.cjs` | หลายไฟล์/ช่อง, hash, สลับลำดับค้นพบ/ช่อง/connection, สายเปลี่ยนกลางคิว, สิทธิ์หมด, pause/cancel และ unknown ที่ยืนยันก่อน retry |
+| APK, MediaStore, key, จอแยก, 60 fps และสคริปต์ | ผ่าน `tests/apk-export.test.cjs`, `tests/adb-key.test.cjs`, `tests/detached.test.cjs`, `tests/media60.test.cjs`, `tests/script-limits.test.cjs` | ทดสอบ contract/fixture และข้อห้าม ไม่ใช่การส่งออกจาก Android หรือการวัด 60 fps จริง |
+
+ยังต้องตรวจบน Android/ฮาร์ดแวร์จริง: app foreground และผล clear/uninstall/stop, base/split APK local/Agent กับขนาดจริง, MediaStore บน Android หลายรุ่น, provisioning และเปลี่ยน ADB key ของบอร์ดไร้จอ, clipboard copy/paste ในแอปปลายทาง, notification shade, หน้าต่างแยกบน Agent/STF จริง, การวัดเฟรมต้นทาง 60 fps และ soak หลายจอ, การหลุดสายระหว่างโอน ห้ามนับผล simulator เป็นการรับรองฮาร์ดแวร์
+
+เกณฑ์ตรวจรับฟีเจอร์แต่ละรายการและหลักฐานซอร์สอยู่ใน [ตารางเทียบ PhoneFarm](phonefarm-parity.md) ส่วนรายการที่ยังเปิดอยู่ใน [งานที่ยังเปิด](remaining-work.md) การทดสอบอุปกรณ์จริงต้องได้รับอนุญาตแยกต่างหาก
+
+# ตรวจรับ Box Phone Desktop 0.3.5
+
+รอบ 0.3.5 เพิ่มการตรวจจอรวมและหน้าโฟกัสที่ 1280×800 และ 1440×900 กับข้อมูลจำลอง 0, 1, 4 และ 12 เครื่อง ตรวจการเลื่อน การแสดงสถานะ ผลคำสั่งรายเครื่อง และการสลับ A→B ขณะภาพ A มาช้า ผลอยู่ใน [บันทึกหลังแก้](evidence/0.3.5/after.json), [ขั้นตอนโฟกัส](evidence/0.3.5/focus-flow.txt), [ภาพจอรวม](evidence/0.3.5/after-grid.png) และ [ภาพหน้าโฟกัส](evidence/0.3.5/after-focus.png) มี [บันทึกการเปิดภาพหนึ่งเครื่อง](evidence/0.3.5/xiaomi.json) แยกจากกรณีจำลอง
+
+ชุดทดสอบ Node ใน [บันทึกผล](evidence/0.3.5/tests.txt) ผ่าน 60 กรณี บันทึกนี้ไม่ได้ยืนยันแพ็กเกจ Windows, การควบคุม iPhone จริง หรือการใช้งานหลายโฮสต์บนฮาร์ดแวร์จริง
+
 # ตรวจรับ Box Phone Desktop 0.3.2
 
 | ความสามารถ | วิธีตรวจ | หลักฐาน |

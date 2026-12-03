@@ -8,7 +8,7 @@ const { DeviceAgent, Coordinator } = require("../backend/core.cjs");
 const { SimProvider } = require("../backend/providers.cjs");
 
 function setup(count = 12, provider = new SimProvider(count)) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "box-phone-test-"));
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "boxfleet-test-"));
   const store = new JsonStore(path.join(directory, "data.json"));
   const agent = new DeviceAgent({ provider });
   const coordinator = new Coordinator({ store, agent });
@@ -51,7 +51,7 @@ test("registers 200 simulated devices with stable unique identifiers", async () 
 
 test("internal IDs persist across restart and are independent of ADB serial text", async () => {
   const directory = fs.mkdtempSync(
-    path.join(os.tmpdir(), "box-phone-identity-"),
+    path.join(os.tmpdir(), "boxfleet-identity-"),
   );
   try {
     const file = path.join(directory, "data.json");
@@ -261,7 +261,7 @@ test("macro limits concurrency and cancellation marks unstarted targets", async 
 
 test("unfinished jobs are recovered as interrupted", () => {
   const directory = fs.mkdtempSync(
-    path.join(os.tmpdir(), "box-phone-recovery-"),
+    path.join(os.tmpdir(), "boxfleet-recovery-"),
   );
   try {
     const store = new JsonStore(path.join(directory, "data.json"));
@@ -285,6 +285,8 @@ test("unfinished jobs are recovered as interrupted", () => {
 
 test("overdue schedule runs once, skips overlapping jobs and disables changed versions", async () => {
   const { coordinator: c, store, cleanup } = setup(1);
+  const logEvents = [];
+  c.diagnosticLog = { record: (code, data) => logEvents.push({ code, data }) };
   try {
     await c.refresh();
     const [macro] = c.saveMacro({
@@ -301,15 +303,62 @@ test("overdue schedule runs once, skips overlapping jobs and disables changed ve
     schedule.nextRunAt = new Date(0).toISOString();
     await c.tickSchedules();
     assert.equal(store.data.jobs.length, 1);
+    assert(logEvents.some((event) => event.code === "SCHEDULE_DUE"));
+    const started = logEvents.find((event) => event.code === "SCHEDULE_STARTED");
+    assert.equal(started.data.jobId, schedule.lastJobId);
+    assert(logEvents.some((event) => event.code === "SCHEDULE_SKIPPED" && event.data.reasonCode === "overlap"));
     await complete(schedule.lastJobId, c);
+    assert(logEvents.some((event) => event.code === "SCHEDULE_FINISHED" && event.data.jobId === schedule.lastJobId));
     c.saveMacro({ id: macro.id, name: "changed", steps: [{ type: "back" }] });
     schedule.nextRunAt = new Date(0).toISOString();
     await c.tickSchedules();
     assert.equal(schedule.enabled, false);
+    assert(logEvents.some((event) => event.code === "SCHEDULE_DISABLED" && event.data.reasonCode === "macro_changed"));
     assert.equal(store.data.jobs.length, 1);
   } finally {
     cleanup();
   }
+});
+
+test("scheduled job failure is reported after the job finishes", async () => {
+  const { coordinator: c, cleanup } = setup(1);
+  const events = [];
+  c.diagnosticLog = { record: (code, data) => events.push({ code, data }) };
+  try {
+    await c.refresh();
+    const [macro] = c.saveMacro({ name: "failed schedule", steps: [{ type: "home" }] });
+    const schedule = c.setSchedule({ macroId: macro.id, deviceIds: [c.devices()[0].id], intervalMinutes: 1 });
+    c.action = async () => { throw Error("synthetic provider failure"); };
+    schedule.nextRunAt = new Date(0).toISOString();
+    await c.tickSchedules();
+    await complete(schedule.lastJobId, c);
+    assert(events.some((event) => event.code === "SCHEDULE_RUN_FAILED" &&
+      event.data.jobId === schedule.lastJobId && event.data.outcome === "failed"));
+  } finally { cleanup(); }
+});
+
+test("scheduler records unavailable owner and failed launch with separate run IDs", async () => {
+  const { coordinator: c, cleanup } = setup(1);
+  const events = [];
+  c.diagnosticLog = { record: (code, data) => events.push({ code, data }) };
+  try {
+    await c.refresh();
+    const [macro] = c.saveMacro({ name: "schedule evidence", steps: [{ type: "home" }] });
+    const schedule = c.setSchedule({ macroId: macro.id, deviceIds: [c.devices()[0].id], intervalMinutes: 1 });
+    schedule.nextRunAt = new Date(0).toISOString();
+    c.accounts = [];
+    await c.tickSchedules();
+    assert(events.some((event) => event.code === "SCHEDULE_DISABLED" && event.data.reasonCode === "owner_unavailable"));
+    c.accounts = undefined;
+    schedule.enabled = true;
+    schedule.nextRunAt = new Date(0).toISOString();
+    c.runMacro = async () => { throw Error("test launch failure"); };
+    await assert.rejects(c.tickSchedules());
+    const failure = events.find((event) => event.code === "SCHEDULE_RUN_FAILED");
+    assert(failure);
+    assert.equal(failure.data.reasonCode, "unknown");
+    assert.notEqual(failure.data.runId, events.find((event) => event.code === "SCHEDULE_DISABLED").data.runId);
+  } finally { cleanup(); }
 });
 
 test("imported legacy profile retains UUID, can record new commands and restores previous bytes", async () => {
@@ -330,6 +379,50 @@ test("imported legacy profile retains UUID, can record new commands and restores
   } finally {
     cleanup();
   }
+});
+
+test("numbered slots stay bound to registry identity and reject duplicates", async () => {
+  const { coordinator: c, agent, store, cleanup } = setup(2);
+  try {
+    await c.refresh();
+    const [a, b] = c.devices();
+    c.setDevice({ id: a.id, slot: 7 });
+    assert.equal(c.devices().find((d) => d.id === a.id).slot, 7);
+    assert.throws(() => c.setDevice({ id: b.id, slot: 7 }), /ช่องนี้/);
+    assert.throws(() => c.setDevice({ id: b.id, slot: 201 }), /1–200/);
+    const list = await agent.provider.list();
+    agent.provider.list = async () => [list[1], list[0]];
+    await c.refresh();
+    assert.equal(c.devices().find((d) => d.id === a.id).slot, 7);
+    const copy = store.export();
+    copy.devices[b.id].slot = 7;
+    assert.throws(() => store.import(copy), /ช่องซ้ำ/);
+  } finally {
+    cleanup();
+  }
+});
+
+test("app inspection and destructive app actions use the current device and role", async () => {
+  const { coordinator: c, agent, cleanup } = setup(2);
+  try {
+    await c.refresh();
+    const d = c.devices()[0];
+    assert.match(await c.action(d.id, { type: "app-list" }), /com.example.simulated/);
+    assert.equal(await c.action(d.id, { type: "app-foreground" }), "com.example.simulated");
+    await assert.rejects(c.action(d.id, { type: "app-export", package: "com.example.simulated", file: "C:\\tmp\\x.apk" }), /หน้าต่างบันทึก/);
+    await assert.rejects(c.action(d.id, { type: "app-clear", package: "com.example.simulated" }), /หน้าต่างยืนยัน/);
+    const operator = { id: "tester", role: "operator", expires: Date.now() + 60000 };
+    await c.access.context.run(operator, async () => {
+      assert.equal(c.preview({ deviceIds: [d.id], action: { type: "app-clear", package: "com.example.simulated" } })[0].steps[0].supported, false);
+      await assert.rejects(c.action(d.id, { type: "app-clear", package: "com.example.simulated" }, { trustedAppMutation: true }), /สิทธิ์/);
+      assert.equal(await c.action(d.id, { type: "app-stop", package: "com.example.simulated" }), "Simulated success");
+    });
+    const old = d.connectionId;
+    const list = await agent.provider.list();
+    agent.provider.list = async () => [{ ...list[0], transportId: "changed" }, list[1]];
+    await c.refresh();
+    await assert.rejects(c.action(d.id, { type: "app-uninstall", package: "com.example.simulated" }, { connectionId: old, trustedAppMutation: true }), /ปลายทางเปลี่ยน/);
+  } finally { cleanup(); }
 });
 
 test("changed serial at same port is quarantined until reconciled by administrator", async () => {

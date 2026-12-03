@@ -33,7 +33,7 @@ async function main() {
     app = await _electron.launch({
       executablePath: exe || require("electron"),
       args: [...(exe ? [] : ["."]), "--user-data-dir=" + dir],
-      env: { ...process.env, BOX_PHONE_SIMULATOR: "0" },
+      env: { ...process.env, BOXFLEET_SIMULATOR: "0" },
     });
     w = await app.firstWindow();
     w.setDefaultTimeout(16000);
@@ -64,7 +64,7 @@ async function main() {
     await dlg.getByRole("button", { name: "จอง 15 นาที" }).click();
     await w.waitForFunction(
       async (serial) =>
-        (await window.boxPhone.snapshot()).devices
+        (await window.boxFleet.snapshot()).devices
           .find((d) => d.serial === serial)
           ?.capabilities.includes("home"),
       serial,
@@ -92,7 +92,7 @@ async function main() {
     await dlg.getByRole("button", { name: "Home", exact: true }).click();
     await w.waitForFunction(
       async (serial) =>
-        (await window.boxPhone.snapshot()).devices.find(
+        (await window.boxFleet.snapshot()).devices.find(
           (d) => d.serial === serial,
         )?.lastCommand?.state === "succeeded",
       serial,
@@ -116,7 +116,7 @@ async function main() {
       await row.getByRole("button", { name: "เปิดจอสดในการ์ด" }).click();
       await row.getByAltText("จอสด", { exact: true }).waitFor();
     }
-    const snap = await w.evaluate(() => window.boxPhone.snapshot());
+    const snap = await w.evaluate(() => window.boxFleet.snapshot());
     const processes = await app.evaluate(({ app }) =>
       app.getAppMetrics().map((p) => ({
         type: p.type,
@@ -127,10 +127,10 @@ async function main() {
     const liveScreens = await w.locator('.phone-card img[alt="จอสด"]').count();
     assert.equal(liveScreens, 2);
     const jpegBytes = await w.evaluate(async (s) => {
-      const device = (await window.boxPhone.snapshot()).devices.find(
+      const device = (await window.boxFleet.snapshot()).devices.find(
         (d) => d.serial === s,
       );
-      const image = await window.boxPhone.screenshot(device.id);
+      const image = await window.boxFleet.screenshot(device.id);
       if (!image.startsWith("data:image/jpeg;base64,/9j/"))
         throw Error("expected a JPEG from STF");
       return atob(image.split(",")[1]).length;
@@ -144,7 +144,7 @@ async function main() {
     const batch = await (async () => {
       for (let i = 0; i < 100; i++) {
         const j = await w.evaluate(
-          async () => (await window.boxPhone.snapshot()).jobs[0],
+          async () => (await window.boxFleet.snapshot()).jobs[0],
         );
         if (j && j.state !== "running") return j;
         await new Promise((r) => setTimeout(r, 100));
@@ -161,7 +161,7 @@ async function main() {
       await dlg.getByText("คืนเครื่องแล้ว", { exact: true }).waitFor();
       const targetSerial = row === b ? "host.docker.internal:5587" : serial;
       await w.waitForFunction(async (s) => {
-        const d = (await window.boxPhone.snapshot()).devices.find(
+        const d = (await window.boxFleet.snapshot()).devices.find(
           (d) => d.serial === s,
         );
         return d && !d.boxSession && !d.stfOwner;
@@ -179,7 +179,7 @@ async function main() {
     }
     await w.waitForFunction(
       async (serial) =>
-        !(await window.boxPhone.snapshot()).devices.find(
+        !(await window.boxFleet.snapshot()).devices.find(
           (d) => d.serial === serial,
         )?.stfOwner,
       serial,

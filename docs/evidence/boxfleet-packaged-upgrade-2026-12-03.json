@@ -1,0 +1,31 @@
+{
+  "date": "2026-12-03",
+  "environment": "Windows x64, isolated simulator profile",
+  "version": "0.3.6",
+  "installer": {
+    "file": "BoxFleet Setup 0.3.6.exe",
+    "bytes": 123440233,
+    "sha256": "25A074A4823035654AE0AE53B7D38302BF9385ACDEC856028D6040856FF1BA15",
+    "signature": "NotSigned"
+  },
+  "executable": {
+    "file": "BoxFleet.exe",
+    "productName": "BoxFleet",
+    "fileDescription": "BoxFleet",
+    "productVersion": "0.3.6.0"
+  },
+  "packagedUpgradeCheck": {
+    "result": "pass",
+    "legacyProfile": "synthetic profile created with the previous packaged executable",
+    "checks": [
+      "legacy theme and navigation preference copied into BoxFleet profile",
+      "new theme and navigation preference persisted after reopening",
+      "legacy data file remained unchanged",
+      "main window title and Electron app name matched BoxFleet"
+    ]
+  },
+  "limitations": [
+    "NSIS upgrade was not installed over a real user installation",
+    "No physical Android phone, screenless board, or remote Agent was commanded"
+  ]
+}

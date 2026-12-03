@@ -187,13 +187,13 @@ async function until(fn) {
       _electron.launch({
         executablePath: exe,
         args: ["--user-data-dir=" + profile],
-        env: { ...process.env, BOX_PHONE_SIMULATOR: "0" },
+        env: { ...process.env, BOXFLEET_SIMULATOR: "0" },
       });
     app = await launch();
     let page = await app.firstWindow();
     const h = await page.evaluate(
       (token) =>
-        window.boxPhone.addHost({
+        window.boxFleet.addHost({
           kind: "stf",
           name: "restart QA",
           url: "http://127.0.0.1:17101",
@@ -202,7 +202,7 @@ async function until(fn) {
       qa.token,
     );
     const job = await page.evaluate(async (serial) => {
-      const api = window.boxPhone,
+      const api = window.boxFleet,
         d = (await api.snapshot()).devices.find((d) => d.serial === serial);
       await api.reserve(d.id, 3);
       const macros = await api.saveMacro({
@@ -220,11 +220,11 @@ async function until(fn) {
     app = null;
     app = await launch();
     page = await app.firstWindow();
-    await page.evaluate((p) => window.boxPhone.reauthHost(p), {
+    await page.evaluate((p) => window.boxFleet.reauthHost(p), {
       hostId: h.id,
       token: qa.token,
     });
-    const s = await page.evaluate(() => window.boxPhone.snapshot());
+    const s = await page.evaluate(() => window.boxFleet.snapshot());
     const recovered = s.jobs.find((j) => j.id === job.id);
     assert.equal(recovered.state, "interrupted");
     assert.equal(recovered.targets[0].state, "cancelled");

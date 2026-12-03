@@ -16,7 +16,7 @@ async function waitForJob(coordinator, jobId) {
 }
 
 async function main() {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "box-phone-bench-"));
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "boxfleet-bench-"));
   const store = new JsonStore(path.join(directory, "data.json"));
   const coordinator = new Coordinator({
     store,

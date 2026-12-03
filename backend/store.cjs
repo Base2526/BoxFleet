@@ -11,6 +11,7 @@ function defaults() {
     deviceEvents: [],
     groups: [],
     macros: [],
+    commands: [],
     schedules: [],
     hosts: [],
     jobs: [],
@@ -76,11 +77,14 @@ class JsonStore {
     }
   }
   save(next = this.data) {
-    fs.mkdirSync(path.dirname(this.file), { recursive: true });
     const temp = `${this.file}.${crypto.randomUUID()}.tmp`;
     try {
+      fs.mkdirSync(path.dirname(this.file), { recursive: true });
       fs.writeFileSync(temp, JSON.stringify(next), { mode: 0o600 });
       fs.renameSync(temp, this.file);
+    } catch (error) {
+      try { this.diagnosticLog?.record("STORE_WRITE_FAILED", { outcome: "failed", reasonCode: "storage" }); } catch { /* Logging is best effort. */ }
+      throw error;
     } finally {
       fs.rmSync(temp, { force: true });
     }

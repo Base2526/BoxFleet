@@ -11,9 +11,9 @@ async function main() {
   );
   const env = { ...process.env };
   for (const key of [
-    "BOX_PHONE_SIMULATOR",
-    "BOX_PHONE_OPERATOR_CONFIG",
-    "BOX_PHONE_IOS_SESSIONS",
+    "BOXFLEET_SIMULATOR",
+    "BOXFLEET_OPERATOR_CONFIG",
+    "BOXFLEET_IOS_SESSIONS",
   ])
     delete env[key];
   let app;
@@ -25,8 +25,8 @@ async function main() {
     });
     const page = await app.firstWindow(),
       version = await app.evaluate(({ app }) => app.getVersion());
-    await page.evaluate(() => window.boxPhone.refresh());
-    const snapshot = await page.evaluate(() => window.boxPhone.snapshot());
+    await page.evaluate(() => window.boxFleet.refresh());
+    const snapshot = await page.evaluate(() => window.boxFleet.snapshot());
     const iphone = snapshot.devices.find((d) => d.platform === "iOS");
     assert(
       iphone,

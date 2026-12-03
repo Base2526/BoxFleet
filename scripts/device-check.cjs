@@ -22,15 +22,15 @@ async function main() {
     });
   assert.equal(
     (await adb("emu", "avd", "name")).stdout.split(/\r?\n/)[0],
-    "BoxPhoneQA",
+    "BoxFleetQA",
   );
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "box-physical-"));
   const agentToken = crypto.randomBytes(32).toString("hex");
   const agent = spawn(process.execPath, ["backend/agent-server.cjs"], {
     env: {
       ...process.env,
-      BOX_PHONE_AGENT_PORT: "0",
-      BOX_PHONE_AGENT_TOKEN: agentToken,
+      BOXFLEET_AGENT_PORT: "0",
+      BOXFLEET_AGENT_TOKEN: agentToken,
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -41,18 +41,18 @@ async function main() {
     app = await _electron.launch({
       executablePath: binary,
       args: ["--user-data-dir=" + root],
-      env: { ...process.env, BOX_PHONE_SIMULATOR: "" },
+      env: { ...process.env, BOXFLEET_SIMULATOR: "" },
     });
     const w = await app.firstWindow();
     await w.waitForFunction(
       async () =>
-        (await window.boxPhone.snapshot()).devices.some(
+        (await window.boxFleet.snapshot()).devices.some(
           (d) => d.platform === "iOS Simulator",
         ),
       undefined,
       { timeout: 40000 },
     );
-    const snapshot = await w.evaluate(() => window.boxPhone.refresh());
+    const snapshot = await w.evaluate(() => window.boxFleet.refresh());
     console.log(
       snapshot.devices.map((d) => [d.platform, d.model, d.state]),
       snapshot.tools.errors,
@@ -68,26 +68,26 @@ async function main() {
       }));
     const ios = snapshot.devices.find((d) => d.platform === "iOS Simulator");
     const shot = await w.evaluate(
-      (id) => window.boxPhone.screenshot(id),
+      (id) => window.boxFleet.screenshot(id),
       ios.id,
     );
     assert.match(shot, /^data:image\/png/);
     await w.evaluate(
       (id) =>
-        window.boxPhone.action({
+        window.boxFleet.action({
           deviceId: id,
           action: { type: "launch", package: "com.apple.Preferences" },
         }),
       ios.id,
     );
-    await w.evaluate((v) => window.boxPhone.addHost(v), {
+    await w.evaluate((v) => window.boxFleet.addHost(v), {
       name: "QA-loopback",
       url,
       token: agentToken,
     });
     const phone = await w.evaluate(
       async (serial) =>
-        (await window.boxPhone.snapshot()).devices.find(
+        (await window.boxFleet.snapshot()).devices.find(
           (d) => d.serial === serial && d.hostId !== "local",
         ),
       serial,
@@ -99,7 +99,7 @@ async function main() {
     await fs.writeFile(assetPath, payload);
     await w.evaluate(
       ({ id, file }) =>
-        window.boxPhone.action({
+        window.boxFleet.action({
           deviceId: id,
           action: { type: "push", file },
         }),
@@ -110,7 +110,7 @@ async function main() {
       payload.toString(),
     );
     await adb("shell", "rm", "/sdcard/Download/" + assetName);
-    await w.evaluate((id) => window.boxPhone.helperInstall(id), phone.id);
+    await w.evaluate((id) => window.boxFleet.helperInstall(id), phone.id);
     await adb("shell", "input", "keyevent", "KEYCODE_WAKEUP");
     await adb("shell", "wm", "dismiss-keyguard");
     const input = "ทดสอบ กำลังพิมพ์ 123 😊";
@@ -125,7 +125,7 @@ async function main() {
     );
     await w.evaluate(
       ({ id, text }) =>
-        window.boxPhone.action({
+        window.boxFleet.action({
           deviceId: id,
           action: { type: "text", text, paste: true },
         }),
@@ -165,7 +165,7 @@ async function main() {
     await assert.rejects(
       w.evaluate(
         ({ id, text }) =>
-          window.boxPhone.action({
+          window.boxFleet.action({
             deviceId: id,
             action: { type: "text", text, paste: true },
           }),
@@ -175,7 +175,7 @@ async function main() {
     );
     const session = await w.evaluate(
       (id) =>
-        window.boxPhone.media({
+        window.boxFleet.media({
           op: "open",
           deviceId: id,
           profile: { width: 360, mbps: 2, fps: 5 },
@@ -192,11 +192,11 @@ async function main() {
       while (Date.now() - start < Number(process.env.BOX_QA_LIVE_MS || 60000)) {
         await w.evaluate(
           ({ id, type }) =>
-            window.boxPhone.action({ deviceId: id, action: { type } }),
+            window.boxFleet.action({ deviceId: id, action: { type } }),
           { id: phone.id, type: count % 2 ? "recent" : "home" },
         );
         await new Promise((r) => setTimeout(r, 1200));
-        const frame = await w.evaluate((v) => window.boxPhone.media(v), {
+        const frame = await w.evaluate((v) => window.boxFleet.media(v), {
           op: "read",
           handle: session.handle,
           after: seq,
@@ -216,7 +216,7 @@ async function main() {
       assert(seq > 1);
     } finally {
       await w.evaluate(
-        (handle) => window.boxPhone.media({ op: "stop", handle }),
+        (handle) => window.boxFleet.media({ op: "stop", handle }),
         session.handle,
       );
     }
@@ -226,7 +226,7 @@ async function main() {
     );
     const localStream = await w.evaluate(
       (deviceId) =>
-        window.boxPhone.media({
+        window.boxFleet.media({
           op: "open",
           deviceId,
           profile: { width: 360, mbps: 2, fps: 5 },
@@ -239,7 +239,7 @@ async function main() {
         await adb("shell", "input", "keyevent", i % 2 ? "3" : "187");
         await new Promise((r) => setTimeout(r, 700));
         const frame = await w.evaluate(
-          (handle) => window.boxPhone.media({ op: "read", handle, after: 0 }),
+          (handle) => window.boxFleet.media({ op: "read", handle, after: 0 }),
           localStream.handle,
         );
         localImage = frame.image;
@@ -247,7 +247,7 @@ async function main() {
       assert.match(localImage || "", /^data:image\/jpeg;base64,/);
     } finally {
       await w.evaluate(
-        (handle) => window.boxPhone.media({ op: "stop", handle }),
+        (handle) => window.boxFleet.media({ op: "stop", handle }),
         localStream.handle,
       );
     }

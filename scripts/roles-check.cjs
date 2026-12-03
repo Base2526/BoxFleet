@@ -54,12 +54,12 @@ async function main() {
     child = spawn(process.execPath, ["backend/agent-server.cjs"], {
       env: {
         ...process.env,
-        BOX_PHONE_AGENT_TOKEN: agentsToken,
-        BOX_PHONE_AGENT_BIND: "127.0.0.1",
-        BOX_PHONE_AGENT_PORT: "0",
-        BOX_PHONE_TLS_CERT: cert,
-        BOX_PHONE_TLS_KEY: key,
-        BOX_PHONE_SIMULATOR: "1",
+        BOXFLEET_AGENT_TOKEN: agentsToken,
+        BOXFLEET_AGENT_BIND: "127.0.0.1",
+        BOXFLEET_AGENT_PORT: "0",
+        BOXFLEET_TLS_CERT: cert,
+        BOXFLEET_TLS_KEY: key,
+        BOXFLEET_SIMULATOR: "1",
       },
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -70,36 +70,36 @@ async function main() {
       args: ["--user-data-dir=" + dir],
       env: {
         ...process.env,
-        BOX_PHONE_OPERATOR_CONFIG: cfg,
-        BOX_PHONE_SIMULATOR: "1",
+        BOXFLEET_OPERATOR_CONFIG: cfg,
+        BOXFLEET_SIMULATOR: "1",
         NODE_EXTRA_CA_CERTS: cert,
       },
     });
     const w = await app.firstWindow();
-    await w.getByRole("heading", { name: "เข้าสู่ Box Phone" }).waitFor();
+    await w.getByRole("heading", { name: "เข้าสู่ BoxFleet" }).waitFor();
     const login = (role) =>
       w.evaluate(
-        (token) => window.boxPhone.login(token),
+        (token) => window.boxFleet.login(token),
         accounts.find((a) => a.role === role).token,
       );
     await assert.rejects(
-      w.evaluate(() => window.boxPhone.snapshot()),
+      w.evaluate(() => window.boxFleet.snapshot()),
       /เข้าสู่ระบบ/,
     );
     await login("admin");
-    await w.evaluate((v) => window.boxPhone.addHost(v), {
+    await w.evaluate((v) => window.boxFleet.addHost(v), {
       name: "agent-tls",
       url,
       token: agentsToken,
     });
     const target = await w.evaluate(
       async () =>
-        (await window.boxPhone.snapshot()).devices.find(
+        (await window.boxFleet.snapshot()).devices.find(
           (d) => d.hostId !== "local",
         ).id,
     );
     const macros = await w.evaluate(() =>
-      window.boxPhone.saveMacro({ name: "QA", steps: [{ type: "home" }] }),
+      window.boxFleet.saveMacro({ name: "QA", steps: [{ type: "home" }] }),
     );
     await login("viewer");
     for (const op of [
@@ -113,7 +113,7 @@ async function main() {
       await assert.rejects(
         w.evaluate(
           ({ op, target, id }) => {
-            const api = window.boxPhone;
+            const api = window.boxFleet;
             if (op === "action")
               return api.action({ deviceId: target, action: { type: "home" } });
             if (op === "batch")
@@ -133,10 +133,10 @@ async function main() {
       );
     }
     await login("operator");
-    await w.evaluate((id) => window.boxPhone.reserve(id, 5), target);
+    await w.evaluate((id) => window.boxFleet.reserve(id, 5), target);
     await w.evaluate(
       (id) =>
-        window.boxPhone.action({ deviceId: id, action: { type: "home" } }),
+        window.boxFleet.action({ deviceId: id, action: { type: "home" } }),
       target,
     );
     const independent = {
@@ -161,11 +161,11 @@ async function main() {
     await login("admin");
     await w.evaluate(
       (id) =>
-        window.boxPhone.action({ deviceId: id, action: { type: "home" } }),
+        window.boxFleet.action({ deviceId: id, action: { type: "home" } }),
       target,
     );
     const audit = await w.evaluate(
-      async () => (await window.boxPhone.snapshot()).audit,
+      async () => (await window.boxFleet.snapshot()).audit,
     );
     assert.equal(
       audit.filter((a) => a.state === "succeeded" && a.actor === "qa-operator")

@@ -5,5 +5,9 @@ release/
 *.log
 *.tsbuildinfo
 local-data/
+CLAUDE.local.md
+adbkey
+adbkey.pub
+*.pem
 
 android-helper/build/

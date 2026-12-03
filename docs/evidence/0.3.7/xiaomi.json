@@ -1,0 +1,16 @@
+{
+  "mode": "xiaomi",
+  "version": "0.3.7",
+  "frames": {
+    "firstSequence": 1,
+    "sequence": 2,
+    "frameTime": 1796303492754,
+    "firstFrameMs": 7552,
+    "width": 540,
+    "height": 1200,
+    "objectFit": "contain"
+  },
+  "status": "● จอสด\n20:11:32\n2 fps",
+  "focusReturned": true,
+  "thumbnailRestored": true
+}

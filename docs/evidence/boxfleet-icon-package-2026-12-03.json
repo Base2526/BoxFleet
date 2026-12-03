@@ -1,0 +1,35 @@
+{
+  "date": "2026-12-03",
+  "environment": "Windows x64, isolated simulator profile",
+  "version": "0.3.6",
+  "iconSource": "assets/boxfleet-icon.svg",
+  "generatedAssets": [
+    "assets/boxfleet-icon.png",
+    "assets/boxfleet-icon.ico"
+  ],
+  "installer": {
+    "file": "BoxFleet Setup 0.3.6.exe",
+    "bytes": 123568818,
+    "sha256": "434EDFC3088153B63D0EF7D286F87AC7E0D778CC85DE7CA7236E3CE466531795",
+    "productName": "BoxFleet",
+    "productVersion": "0.3.6",
+    "signature": "NotSigned",
+    "extractedIcon": "BoxFleet design, 32x32"
+  },
+  "executable": {
+    "file": "BoxFleet.exe",
+    "productName": "BoxFleet",
+    "productVersion": "0.3.6.0",
+    "extractedIcon": "BoxFleet design, 32x32"
+  },
+  "checks": [
+    "91 unit tests passed",
+    "UI acceptance passed with simulator and loaded brand image",
+    "packaged UI acceptance flow passed with simulator",
+    "NSIS installer and packaged executable both contained the new resource icon"
+  ],
+  "limitations": [
+    "Installer is unsigned",
+    "No physical device or existing user installation was commanded"
+  ]
+}

@@ -50,16 +50,16 @@ async function main() {
     app = await _electron.launch({
       executablePath: process.argv[2],
       args: ["--user-data-dir=" + root],
-      env: { ...process.env, BOX_PHONE_SIMULATOR: "0" },
+      env: { ...process.env, BOXFLEET_SIMULATOR: "0" },
     });
     const w = await app.firstWindow();
-    await w.evaluate((cfg) => window.boxPhone.addHost(cfg), {
+    await w.evaluate((cfg) => window.boxFleet.addHost(cfg), {
       name: "fixture",
       url: "http://127.0.0.1:" + server.address().port,
       token,
     });
     await w.evaluate(async () => {
-      const api = window.boxPhone,
+      const api = window.boxFleet,
         s = await api.snapshot(),
         [m] = await api.saveMacro({
           name: "retry QA",
@@ -80,11 +80,11 @@ async function main() {
     await dialog.accept();
     await click;
     await w.waitForFunction(async () => {
-      const s = await window.boxPhone.snapshot();
+      const s = await window.boxFleet.snapshot();
       return s.jobs.length === 2 && s.jobs.every((j) => j.state !== "running");
     });
     const jobs = await w.evaluate(
-      async () => (await window.boxPhone.snapshot()).jobs,
+      async () => (await window.boxFleet.snapshot()).jobs,
     );
     assert.deepEqual(
       calls.filter(([s]) => s === "SIM-001").map(([, a]) => a),

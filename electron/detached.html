@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="th"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:;">
+<title>BoxFleet · จอควบคุม</title><link rel="stylesheet" href="detached.css"></head>
+<body><header><strong id="name">กำลังเปิดจอ</strong><span id="state"></span></header>
+<main><img id="screen" alt="ภาพหน้าจออุปกรณ์" draggable="false"><p id="message" role="status"></p></main>
+<nav><button data-action="home">Home</button><button data-action="back">Back</button><button data-action="recent">Recent</button><button data-action="clipboard-copy">คัดลอกที่เลือก</button><button data-action="clipboard-paste">วาง</button><button data-action="notifications-open">แจ้งเตือน</button><button data-action="notifications-close">ปิดแผง</button></nav>
+<form id="text-form"><input id="text" maxlength="2000" placeholder="ส่งข้อความไปช่องที่เลือก" autocomplete="off"><button>ส่งข้อความ</button></form>
+<script src="detached.js"></script></body></html>

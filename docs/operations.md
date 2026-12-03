@@ -1,4 +1,40 @@
-# คู่มือผู้ดูแล Box Phone Desktop
+# คู่มือผู้ดูแล BoxFleet
+
+## อัปเกรดจาก Box Phone Desktop เป็น BoxFleet 0.3.6
+
+1. ปิด Desktop รุ่นเดิมและส่งออกข้อมูลสำรองไว้ก่อนติดตั้ง บน Windows ใช้ `BoxFleet Setup 0.3.6.exe` ตัวติดตั้งเก็บ GUID เดิมเพื่ออัปเกรดแอปที่ติดตั้งไว้
+2. เปิด BoxFleet ครั้งแรก ระบบคัดลอกไฟล์ข้อมูลและสถานะเมนูจากโปรไฟล์เดิมไปโปรไฟล์ `boxfleet` โดยไม่แก้ไฟล์เดิม ตรวจทะเบียน กลุ่ม งาน การตั้งค่า และการเชื่อมต่อ Agent ก่อนเริ่มงานจริง หากโปรไฟล์ใหม่มีข้อมูลอยู่แล้ว ระบบจะไม่เขียนทับ ให้ใช้การนำเข้าข้อมูลด้วยตนเองเมื่อจำเป็น
+3. ใช้ตัวแปร `BOXFLEET_*` กับ Desktop และ Agent รุ่นใหม่ ตัวแปร `BOX_PHONE_*` เดิมยังอ่านได้เมื่อไม่ได้กำหนดชื่อใหม่ Protocol Agent รุ่น 2 และปลายทางเดิมยังใช้ต่อได้ การย้อนกลับไปรุ่นเดิมจะเห็นข้อมูลเดิมก่อนอัปเกรด แต่ไม่เห็นการแก้ไขใหม่ใน BoxFleet โดยอัตโนมัติ
+
+รอบตรวจปัจจุบันสร้าง NSIS บน Windows และเปิด executable ที่แตกแพ็กแล้วด้วยโปรไฟล์ simulator ชั่วคราว รวมการคัดลอกโปรไฟล์ทดสอบเดิม ยังไม่ได้เรียกตัวติดตั้งทับข้อมูลของผู้ใช้จริง ตัวติดตั้งยังไม่ลงนาม [เกณฑ์และงานภาคสนาม](field-acceptance.md)
+
+APK ส่วนเสริม Android ที่รวมในแพ็กเกจยังใช้ package `th.boxphone.input` และป้ายชื่อเดิมบน Android เพื่อรักษาเส้นทางติดตั้ง/การลงนามที่มีอยู่ UI Desktop เรียกว่า BoxFleet Input อย่าเปลี่ยน APK จนตรวจ build และ signing key ที่ใช้กับรุ่นเดิมได้
+
+## Auto, ช่องเครื่อง และงานไฟล์ใน checkout ปัจจุบัน
+
+กำหนด **หมายเลขช่อง** 1–200 ที่ไม่ซ้ำในรายละเอียดเครื่อง หมายเลขผูกกับ ID ในทะเบียนและไม่เปลี่ยนตามลำดับที่ ADB ค้นพบ เลือกช่องจากจอรวมด้วยรายการ `1,3-5` หรือเลือกกลุ่ม ก่อนเปิด **ซิงก์** ให้เลือกเครื่องหลักและเครื่องปลายทางแล้วตรวจรายชื่อในกล่องยืนยัน ถ้าการเลือกหรือ connection เปลี่ยน ซิงก์จะปิดก่อนส่งคำสั่งถัดไป
+
+ตัวอัด Macro เก็บช่วงเวลาระหว่างคำสั่งที่ยืนยันสำเร็จ เพิ่ม loop 1–20 รอบ รอสุ่ม 0–60 วินาที และปรับความเร็ว 0.25–4 เท่า แผนขยายได้สูงสุด 100 ขั้นต่อเครื่อง ดาวน์โหลด CSV/TSV แม่แบบแล้วใส่คอลัมน์ `deviceId` ที่ตรงกับทะเบียน; ใช้ `{{ชื่อคอลัมน์}}` ใน text เปิด preview เพื่อดูค่าจริงและสถานะทุกเครื่องก่อนรัน พัก/ทำต่อ/ยกเลิกได้ในหน้างาน คำสั่งที่ขึ้น **ไม่ทราบผล** ต้องตรวจเครื่องก่อนยืนยัน retry ขั้นนั้น ห้ามตีความเป็น “ยังไม่ได้ส่ง”
+
+สำหรับไฟล์ต่างกันรายเครื่อง สร้างโฟลเดอร์หลักซึ่งมีโฟลเดอร์ย่อยตามหมายเลขช่อง เช่น `1/one.jpg`, `1/two.jpg`, `2/clip.mp4` แต่ละช่องมีไฟล์ปกติ 1–10 ไฟล์ ไม่มีลิงก์หรือโฟลเดอร์ซ้อน จำกัด 32 MiB ต่อไฟล์, 200 ไฟล์และ 256 MiB ต่องาน เลือก **ส่งไฟล์ต่างกันตามหมายเลขช่อง** แล้วตรวจ device ID, ช่อง, ชื่อ/ขนาด/SHA-256/ปลายทางและความพร้อมใน preview ระบบตรวจ hash ซ้ำก่อนสร้างงานและก่อนส่งแต่ละไฟล์ หน้างานแสดงผลรายไฟล์ พัก/ทำต่อ/ยกเลิก และ retry เฉพาะขั้นที่พลาดได้ ผล unknown ต้องตรวจปลายทางและยืนยันขั้นก่อนส่งใหม่ หาก connection/ช่องหรือไฟล์เปลี่ยน ให้สร้างแผนใหม่
+
+ตัวเลือกคลังสื่อส่งรูป/วิดีโอไป DCIM และขอ Android media scanner ชื่อไฟล์ต้องใช้ตัวอักษรอังกฤษ ตัวเลข จุด ขีดหรือขีดล่าง จากนั้น provider ตรวจแถวใน MediaStore ที่ path และขนาดตรงกัน หาก Android ไม่ยืนยันจะขึ้น **ไม่ทราบผล** แม้ไฟล์อาจถูกส่งแล้ว การแสดงใน Gallery และสิทธิ์ `content query` ยังต้องตรวจบน Android รุ่นที่ใช้จริง
+
+การล้างข้อมูลและถอนติดตั้งแอปต้องใช้สิทธิ์ admin; Electron main แสดง preview และ dialog ยืนยันเครื่อง, ID และ Package ก่อนส่ง IPC คำสั่งทั่วไปเรียกสองคำสั่งนี้ไม่ได้ การส่งออก APK เลือกโฟลเดอร์ปลายทางและบันทึก `base.apk` กับ split APK ทั้งชุดพร้อม `manifest.json` และ SHA-256 บน Android local หรือ Agent ที่รองรับ จำกัด 32 MiB ต่อส่วน, 128 MiB รวม และหนึ่งงานพร้อมกันต่อ Coordinator/Agent STF/iOS/simulator ไม่มี capability นี้ Android อาจปฏิเสธการอ่าน APK ของบางแอป ระบบจะแจ้งผิดพลาดและไม่สร้างชุดผลลัพธ์ปลอม
+
+คลังคำสั่ง ADB บันทึกเฉพาะ input, เปิด/หยุดแอป, ปุ่มคัดลอก/วางของ Android และเปิด/ปิดแผงแจ้งเตือน การคัดลอก/วางแบบ keyevent ทำกับส่วนที่เลือกหรือช่องที่โฟกัส ไม่อ่านเนื้อหา clipboard Android กลับมาที่ Desktop และผลในแอปปลายทางอาจตรวจยืนยันไม่ได้ ปุ่ม **วางข้อความจาก clipboard คอม** เป็นอีกเส้นทางหนึ่ง: Electron main อ่านข้อความเมื่อผู้ใช้กด ตรวจสิทธิ์ เครื่อง connection/session และส่ง `text` ผ่าน Coordinator โดยจำกัด 1–2000 ตัวอักษร; ไม่บันทึกข้อความลง audit/journal/log และไม่รวมใน Macro การสำเร็จของคำสั่งไม่ยืนยันว่าแอปปลายทางรับข้อความแล้ว สคริปต์จำกัด tap/swipe/text/wait สูงสุด 20 ขั้น ข้อความรวม 8 KiB รอรวม 120 วินาทีและพร้อมกันไม่เกิน 4 เป้าหมาย ระบบไม่เริ่มขั้นถัดไปหลัง deadline สูงสุด 180 วินาที แต่คำสั่งที่ส่งแล้วอาจจบหลังเวลานั้น ทั้งสองใช้ Coordinator ไม่มี shell/Node/filesystem ให้ renderer โดยตรง
+
+หน้าต่างควบคุมแยกเดิมยังอยู่ บน Windows/macOS มีปุ่ม **เปิดจอควบคุมลอยทับ ↗** เพื่อเปิดหน้าต่างเดียวกันโดยให้ Electron ตั้ง always-on-top; Linux ปิดปุ่มนี้เพราะพฤติกรรมขึ้นกับ window manager และยังไม่มี dock หน้าต่างทั้งสองแบบตรวจเครื่อง/connection/session/actor ก่อนทุก input ตัวอัด Macro จบด้วยปุ่มเดิมหรือกด F2 เมื่อไม่ได้กรอกข้อความหรือมี dialog อื่นเปิดอยู่ F2 ไม่ส่งคำสั่งไปเครื่อง
+
+### บอร์ด Android ไร้จอและ ADB key
+
+1. ผู้ดูแลบอร์ดต้องอนุญาต **public key** ของโฮสต์ด้วยช่องทาง provisioning ที่ได้รับสิทธิ์ก่อน การมี private key อย่างเดียวไม่ได้ทำให้เครื่องยอมรับคำสั่ง
+2. เก็บคู่กุญแจนอกรีโปในพื้นที่ของบัญชีที่เปิด ADB หรือกำหนด `ADB_VENDOR_KEYS` ให้ชี้ไปยังกุญแจที่ได้รับอนุญาตก่อนเริ่มแอป จำกัดสิทธิ์อ่านไฟล์เฉพาะบัญชีผู้ดูแล [ADB man page](https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/main/docs/user/adb.1.md)
+3. รีสตาร์ต ADB server ภายใต้บัญชีเดิม แล้วตรวจ `adb devices -l` ด้วยตนเองก่อนเปิด BoxFleet รายการต้องเป็น `device` ไม่ใช่ `unauthorized` [คำอธิบายการอนุญาต ADB](https://developer.android.com/tools/adb)
+4. ใน **ตั้งค่า → บอร์ดไร้จอและ ADB key** กดเลือก RSA private key ที่เก็บนอกรีโป แอปตรวจไฟล์ รูปแบบและสิทธิ์อ่าน แสดงลายนิ้วมือ public key เพื่อยืนยัน และรีสตาร์ต ADB server เมื่อไม่มีงาน คิว จอสด หรือการจองค้าง กุญแจอยู่ในหน่วยความจำของ process และ `ADB_VENDOR_KEYS` ระหว่างเปิดแอป ไม่มี path/เนื้อหาใน backup, audit หรือ diagnostics
+5. หลังรีสตาร์ต ตรวจสถานะ authorization ของแต่ละเครื่องในทะเบียนอีกครั้ง เครื่องต้องขึ้น `device` จึงส่งคำสั่งได้ หากยังเป็น `unauthorized` ต้อง provision public key บนอุปกรณ์ตามขั้นตอนของผู้ดูแล ห้ามพยายามข้ามขั้นนี้ โฮสต์ Agent อื่นต้องตั้งกุญแจบนโฮสต์นั้นเอง
+
+การตรวจรับคำสั่งบนบอร์ดจริงต้องได้รับอนุญาตเฉพาะรอบจากผู้ดูแลอุปกรณ์ การทดสอบซอฟต์แวร์ในรีโปนี้ไม่ส่งคำสั่งไปบอร์ดจริง
 
 ## เมื่อ Macro หยุดกลางงานใน 0.3.1
 
@@ -8,7 +44,9 @@
 4. หากขั้นที่เหลือต้องใช้ไฟล์ ให้เก็บไฟล์ต้นทางชื่อเดิมและเนื้อหาเดิม หรือเลือกไฟล์ใหม่และเริ่มงานใหม่ ตรวจ SHA-256 และขนาดในรายละเอียด ไม่สามารถกู้เนื้อหาไฟล์จากค่า hash ได้
 5. หลังปิดแอปกลางงาน ให้เปิดหน้าเดิม เครื่องที่ยังรอส่งขึ้นยกเลิก เครื่องที่กำลังรอผลขึ้นไม่ทราบผล การ logout และคืนเครื่องหยุดคำสั่งค้างของ session เดิม งานตามกำหนดเวลามีผู้สั่งตามรายการ Scheduler ของตัวเอง
 
-**จอสดและ Agent** อัปเดต Coordinator และซอร์ส Agent เป็น 0.3.1 สำหรับภาพสดข้ามโฮสต์ Agent ยืนยัน serial, transport และ connection ทุกครั้งที่เปิดสตรีม ข้อมูลบนจอเป็นเฟรมล่าสุด เมื่อไม่มีเฟรมใหม่เกิน 4 วินาที ตัวนับจะลดลง เวลาของเฟรมยังแสดงอยู่ ภาพ Android ที่ไม่มีการเปลี่ยนแปลงอาจมีอาการเดียวกัน การเช็กสิทธิ์และสถานะอุปกรณ์อยู่ที่การ์ดแยกต่างหาก
+**จอสดและ Agent** ใช้ Coordinator และ Agent จากซอร์ส BoxFleet รุ่นเดียวกันสำหรับภาพสดข้ามโฮสต์ Agent ยืนยัน serial, transport และ connection ทุกครั้งที่เปิดสตรีม UI แสดง FPS ที่ได้รับจริงและเป้าหมาย เมื่อไม่มีเฟรมใหม่เกิน 4 วินาทีจะแสดงเฟรมค้างและหยุด input บนภาพ การกด **ตรวจ 60 fps** บน Android local/Agent นับเฟรมต้นทาง 2 วินาทีหลังเฟรมแรก ถ้าได้อย่างน้อย 55 fps จึงเปิดตัวเลือก 60 fps ให้ connection นั้นเป็นเวลา 10 นาที STF และ simulator ไม่ปลดล็อก 60 fps หากโฮสต์ทรัพยากรต่ำ จอรวมลดจำนวนจอสดและแสดงเหตุผล
+
+**หน้าต่างควบคุมแยก** เปิดจากรายละเอียดเครื่องเมื่อ provider มีภาพสดและ input หน้าต่างนี้ใช้ preload เฉพาะและส่งทุกคำสั่งผ่าน Coordinator ตรวจ device ID, connection, transport, host, session และผู้ใช้ก่อนทุก input; เมื่อเครื่องหรือสิทธิ์เปลี่ยนให้ปิดหน้าต่างและเปิดใหม่ ไม่ใช้ scrcpy สำหรับ input ในหน้าต่างนี้
 
 **บันทึกหลักฐาน** เปิดการเก็บภาพเมื่อเกิดข้อผิดพลาดและเลือกโฟลเดอร์ที่เขียนได้ ภาพ STF เป็น JPEG ส่วนภาพ ADB และภาพจำลองใช้ชนิดตามข้อมูลที่ได้รับ หน้าแสดงผลแจ้งสาเหตุหากพื้นที่เต็ม รูปเสีย หรือสิทธิ์เดิมสิ้นสุด
 
@@ -21,7 +59,7 @@
 1. ต่อสายที่รับส่งข้อมูล เปิด Developer options และ USB debugging บนโทรศัพท์ ปลดล็อกแล้วอนุญาตคอมที่ต้องการใช้ เปิดจอรวมและกดรีเฟรช หากขึ้นรออนุญาต ตรวจหน้าจอโทรศัพท์ หากออฟไลน์ ตรวจสาย ขั้วต่อ กำลังจ่ายของ hub และรายการ `adb devices -l` บนคอมที่เสียบเครื่อง
 2. สำหรับ Wireless debugging เปิดหน้า **โฮสต์** เลือกคอมที่อยู่เครือข่ายเดียวกับโทรศัพท์ กดจับคู่ด้วยรหัสบน Android ใส่ IP พอร์ตจับคู่ และรหัสหกหลัก เมื่อจับคู่แล้วใช้พอร์ตเชื่อมต่อจากหน้าหลัก Wireless debugging แล้วกดเชื่อมต่อ [คู่มือ Android Debug Bridge](https://developer.android.com/tools/adb#connect-to-a-device-over-wi-fi)
 3. ตั้งชื่อ กลุ่ม แท็ก หมายเหตุ และช่อง เช่น กล่อง B ช่อง 07 ในรายละเอียด เมื่อเจอ serial ใหม่ที่พอร์ตเก่า แอปพักการส่ง ตรวจโฮสต์ serial และตำแหน่งจริง แล้วเลือก **จับคู่ทะเบียนเดิม** ในจอรวม หรือยืนยันว่าเป็นเครื่องใหม่ในหน้ารายละเอียด
-4. เปิดจอสดโดยใช้ FFmpeg ของโฮสต์ที่เสียบเครื่อง เลือกความกว้าง FPS และบิตเรตที่ตั้งค่า ค่าความกว้างและ FPS ใช้กับภาพที่แสดง ค่า Mbps ใช้กับสตรีม H.264 ต้นทาง ปุ่ม WebM บันทึกเฟรมที่แสดงและให้เลือกไฟล์บนคอมผู้ดูแล
+4. เปิดจอสดโดยใช้ FFmpeg ของโฮสต์ที่เสียบเครื่อง เลือกความกว้าง FPS และบิตเรตที่ตั้งค่า ค่าความกว้างและ FPS ใช้กับภาพที่แสดง ค่า Mbps ใช้กับสตรีม H.264 ต้นทาง ปุ่ม WebM บันทึกเฟรมที่แสดงเมื่อยังมีภาพใหม่และให้เลือกไฟล์บนคอมผู้ดูแล หากยกเลิก/ปิดแอปจะปิดไฟล์และลบไฟล์ชั่วคราว; การเขียนไม่ครบหรือไฟล์ว่างไม่แสดงว่าสำเร็จ MP4 ใช้ scrcpy เฉพาะ Android local เริ่มงานกับ connection/actor ที่เลือกและตรวจขนาดกับ header เมื่อหยุด หากโปรเซสจบก่อนกดหยุดหรือหยุดไม่ทันเวลาจะขึ้น **ไม่ทราบผล** ให้ตรวจไฟล์ก่อนใช้หรือบันทึกใหม่ การตรวจ header ไม่ใช่การตรวจเล่นไฟล์ด้วย decoder
 5. สำหรับไทยและ emoji ผู้ดูแลกด **ติดตั้งส่วนเสริม** ในรายละเอียด แล้วกด **ตรวจส่วนเสริม** แตะช่องกรอกในแอปเป้าหมายก่อนส่งข้อความ ส่วนเสริมทำงานเฉพาะเมื่อเรียกผ่าน ADB จึงไม่ต้องเลือกคีย์บอร์ดใหม่ ผลสำเร็จหมายถึงอ่านค่าช่องกลับได้ตรงกับข้อความที่ต้องการ ช่องรหัสผ่านหรือแอปที่ไม่เปิดช่องแก้ไขผ่าน accessibility จะส่งไม่ได้ ถอดด้วย **ถอดส่วนเสริม**
 6. APK ที่ใช้ทดสอบรวมอยู่ใน android-helper/prebuilt/box-input.apk และไฟล์ติดตั้ง ซอร์สอยู่ใน android-helper/ ใช้ `bash android-helper/build.sh` เพื่อสร้างใหม่ด้วย Android SDK platform 36, build-tools 36.1.0 และ JDK จากนั้นคัดลอกเฉพาะ APK ไป prebuilt ก่อน package ใหม่ หากเปลี่ยนคีย์ signing ให้ถอดส่วนเสริมเวอร์ชันเดิมก่อน อย่านำไฟล์กุญแจไปไว้ในแพ็กเกจ
 
@@ -29,11 +67,13 @@
 
 ติดตั้ง Node และเครื่องมือโทรศัพท์บนคอมที่เสียบอุปกรณ์ ใช้ซอร์สและ lockfile รุ่นเดียวกับ Coordinator รัน `npm ci --omit=dev` เตรียมใบรับรอง TLS ตามชื่อ DNS ของโฮสต์และกุญแจที่อ่านได้เฉพาะบัญชี Agent ตั้งค่าแล้วเริ่มโปรเซส
 
+ตัวอย่างด้านล่างคาดว่า `BOX_TLS_KEY_FILE` ถูกตั้งจากพื้นที่จัดเก็บความลับของผู้ดูแลไว้ก่อนแล้ว โดยไม่บันทึกตำแหน่งหรือเนื้อหากุญแจในรีโป
+
 ```sh
-export BOX_PHONE_AGENT_BIND=192.168.1.20
-export BOX_PHONE_TLS_CERT=/path/to/fullchain.pem
-export BOX_PHONE_TLS_KEY=/path/to/private-key.pem
-export BOX_PHONE_AGENT_TOKEN="$(openssl rand -hex 32)"
+export BOXFLEET_AGENT_BIND=192.168.1.20
+export BOXFLEET_TLS_CERT=/path/to/fullchain.pem
+export BOXFLEET_TLS_KEY="$BOX_TLS_KEY_FILE"
+export BOXFLEET_AGENT_TOKEN="$(openssl rand -hex 32)"
 npm run agent
 ```
 
@@ -41,9 +81,9 @@ npm run agent
 
 ## ต่อ iPhone
 
-ต่อ iPhone กับ Mac เปิด Xcode แล้วปลดล็อกและกด Trust This Computer เมื่อ iPhone ขออนุญาต ตรวจชื่อและสถานะใน Xcode และหน้าอุปกรณ์ของ Box Phone การอ่านทะเบียนใช้ xcdevice ส่วน Simulator ใช้ simctl อ่านเฉพาะเครื่องที่บูตอยู่
+ต่อ iPhone กับ Mac เปิด Xcode แล้วปลดล็อกและกด Trust This Computer เมื่อ iPhone ขออนุญาต ตรวจชื่อและสถานะใน Xcode และหน้าอุปกรณ์ของ BoxFleet การอ่านทะเบียนใช้ xcdevice ส่วน Simulator ใช้ simctl อ่านเฉพาะเครื่องที่บูตอยู่
 
-การควบคุมเพื่อทดสอบแอปต้องใช้ Xcode และ XCUITest driver ที่รองรับ iOS ของอุปกรณ์ เตรียม Developer Mode เมื่อใช้ development-signed runner ยืนยันหลังรีสตาร์ต เปิด Enable UI Automation และลงนาม WebDriverAgent ด้วยทีมและ provisioning profile ที่รวมเครื่องนั้น เริ่ม Appium บน loopback ของ Mac สร้าง session โดยกำหนด platformName เป็น iOS, automationName เป็น XCUITest และ appium:udid ให้ตรงเครื่อง จากนั้นตั้ง `BOX_PHONE_IOS_SESSIONS` เป็น JSON จับคู่ UDID กับ URL ของ session ก่อนเปิด Agent หรือ Desktop ตัวอย่างรูปแบบ `{"UDID":"http://127.0.0.1:4723/session/SESSION-ID"}` ตัวแอปตรวจ session และ UDID ก่อนแสดงความสามารถเพิ่ม เมื่อ session จบให้สร้าง session ใหม่และปรับค่าบนโฮสต์นั้น [การเปิด Developer Mode ของ Apple](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device) · [การเตรียมอุปกรณ์ของ Appium](https://appium.github.io/appium-xcuitest-driver/latest/getting-started/device-setup/)
+การควบคุมเพื่อทดสอบแอปต้องใช้ Xcode และ XCUITest driver ที่รองรับ iOS ของอุปกรณ์ เตรียม Developer Mode เมื่อใช้ development-signed runner ยืนยันหลังรีสตาร์ต เปิด Enable UI Automation และลงนาม WebDriverAgent ด้วยทีมและ provisioning profile ที่รวมเครื่องนั้น เริ่ม Appium บน loopback ของ Mac สร้าง session โดยกำหนด platformName เป็น iOS, automationName เป็น XCUITest และ appium:udid ให้ตรงเครื่อง จากนั้นตั้ง `BOXFLEET_IOS_SESSIONS` เป็น JSON จับคู่ UDID กับ URL ของ session ก่อนเปิด Agent หรือ Desktop ตัวอย่างรูปแบบ `{"UDID":"http://127.0.0.1:4723/session/SESSION-ID"}` ตัวแอปตรวจ session และ UDID ก่อนแสดงความสามารถเพิ่ม เมื่อ session จบให้สร้าง session ใหม่และปรับค่าบนโฮสต์นั้น [การเปิด Developer Mode ของ Apple](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device) · [การเตรียมอุปกรณ์ของ Appium](https://appium.github.io/appium-xcuitest-driver/latest/getting-started/device-setup/)
 
 | ความสามารถ | Android ผ่าน ADB | iPhone จับคู่แล้ว | iOS Simulator ที่บูต |
 |---|---|---|---|
@@ -57,25 +97,44 @@ npm run agent
 
 ## บัญชีและการจอง
 
-การเปิดตามปกติใช้บัญชีระบบปฏิบัติการบนคอมผู้ดูแลเป็นผู้ดูแลท้องถิ่น หากต้องใช้งานร่วมกัน กำหนด `BOX_PHONE_OPERATOR_CONFIG` เป็นไฟล์ JSON อ่านได้เฉพาะเจ้าของ ก่อนเริ่มแอป ตัวอย่างโครงสร้างใช้ชื่อ DNS ที่ตรงกับใบรับรองและเวลาหมดอายุ UTC ขององค์กร
+การเปิดตามปกติใช้บัญชีระบบปฏิบัติการบนคอมผู้ดูแลเป็นผู้ดูแลท้องถิ่น หากต้องใช้งานร่วมกัน กำหนด `BOXFLEET_OPERATOR_CONFIG` เป็นไฟล์ JSON อ่านได้เฉพาะเจ้าของ ก่อนเริ่มแอป ตัวอย่างโครงสร้างใช้ชื่อ DNS ที่ตรงกับใบรับรองและเวลาหมดอายุ UTC ขององค์กร
 
 ```json
 {
   "bind": "127.0.0.1", "port": 4780,
-  "cert": "/path/to/fullchain.pem", "key": "/path/to/private-key.pem",
+  "cert": "<TLS_CERT_FILE>", "key": "<TLS_KEY_FILE>",
   "accounts": [
     {"id":"qa-reader","role":"viewer","token":"REPLACE_WITH_32_OR_MORE_RANDOM_CHARACTERS","expires":"2027-01-01T00:00:00Z"}
   ]
 }
 ```
 
-ใช้หนึ่ง token ต่อคน ผู้ดูอ่านข้อมูลและภาพ ผู้ควบคุมส่ง input จองเครื่องและรัน Macro ผู้ดูแลเพิ่มโฮสต์ จัดการไฟล์ APK และการตั้งค่า หากต้องการเปิด REST ให้เครื่องอื่นเข้าถึง ให้เลือก bind เป็น IP ของ Coordinator และใช้ TLS การจองเก็บตามอายุ session บน Coordinator ที่กำลังรัน หลังรีสตาร์ตให้ตรวจและจองใหม่ จองเครื่องก่อนควบคุมร่วมกัน เมื่อหมดเวลา session งานขั้นถัดไปจะตรวจสิทธิ์อีกครั้ง Agent token เป็น credential ระหว่างบริการ เก็บเฉพาะบน Coordinator และโฮสต์ ห้ามแจกเป็นบัญชีผู้ควบคุม
+ใช้หนึ่ง token ต่อคน ผู้ดูอ่านข้อมูลและภาพ ผู้ควบคุมส่ง input จองเครื่องและรัน Macro ผู้ดูแลเพิ่มโฮสต์ จัดการไฟล์ APK และการตั้งค่า หากต้องการเปิด REST ให้เครื่องอื่นเข้าถึง ให้เลือก bind เป็น IP ของ Coordinator และใช้ TLS การจองเก็บตามอายุ session บน Coordinator ที่กำลังรัน หลังรีสตาร์ตให้ตรวจและจองใหม่ จองเครื่องก่อนควบคุมร่วมกัน เมื่อหมดเวลา session งานขั้นถัดไปจะตรวจสิทธิ์อีกครั้ง ปุ่ม **ออกจากระบบ** ยกเลิก session และสร้างสถานะ UI ใหม่ เพื่อไม่คงข้อความค้นหา/ข้อมูลในฟอร์มของผู้ใช้ก่อนหน้า Agent token เป็น credential ระหว่างบริการ เก็บเฉพาะบน Coordinator และโฮสต์ ห้ามแจกเป็นบัญชีผู้ควบคุม
 
 ตัวอย่าง JavaScript ที่ `scripts/operator-example.mjs` ใช้ HTTPS และ Bearer token จาก environment เพื่อดูรายการและ dry run คำสั่ง ส่ง `POST /v1/batch` หรือ `/v1/macro` ด้วยรายชื่อ UUID ที่ตรวจแล้ว การสั่งหลายเครื่องต้องยืนยัน `confirm: true` ติดตามผลที่ `GET /v1/jobs` การแนบไฟล์ใช้ไฟล์ที่เลือกจากแอปผู้ดูแล
 
 ## สำรอง กู้คืน และย้อนรุ่น
 
-ใช้ **ตั้งค่า → ส่งออกข้อมูล** เพื่อสำรองทะเบียน กลุ่ม งาน Macro ตารางเวลา และค่าตั้ง ไฟล์มีข้อความในงานและ Macro จึงควรจัดสิทธิ์ตามผู้ที่เห็นเนื้อหาได้ Token โฮสต์จะต้องกรอกใหม่ หากต้องการไฟล์ส่งให้ทีมสนับสนุนให้เลือก **diagnostics** ซึ่งคัดเฉพาะข้อมูลติดตาม
+ใช้ **ตั้งค่า → ส่งออกข้อมูล** เพื่อสำรองทะเบียน กลุ่ม งาน Macro ตารางเวลา และค่าตั้ง ไฟล์มีข้อความในงานและ Macro จึงควรจัดสิทธิ์ตามผู้ที่เห็นเนื้อหาได้ Token โฮสต์จะต้องกรอกใหม่ หากต้องการไฟล์ส่งให้ทีมสนับสนุนให้เลือก **บันทึกข้อมูลวินิจฉัย** ซึ่งคัดเฉพาะข้อมูลติดตามเดิม
+
+## Log วินิจฉัยและการไล่ปัญหา
+
+BoxFleet เขียน JSON Lines (`schemaVersion: 1`) ในโฟลเดอร์ `diagnostic-logs/` ใต้ Electron `userData` ของบัญชีที่เปิดแอป (แยกจากไฟล์ข้อมูลของ `JsonStore` และไม่รวมใน backup) ไฟล์ `diagnostic-0.jsonl` เป็นไฟล์ปัจจุบัน หมุนสูงสุด 5 ไฟล์ ไฟล์ละ 2 MiB และลบไฟล์ที่เก่ากว่า 14 วันเมื่อมีการเขียนหรือส่งออก หากไม่ได้เปิดแอป/เขียน/ส่งออก ไฟล์เก่าอาจยังอยู่ ไม่มีการดึง log จาก Agent ทางเครือข่ายจนกว่าผู้ดูแลสั่งส่งออก ดูแลสิทธิ์บัญชีระบบปฏิบัติการและพื้นที่ `userData`; บน POSIX โฟลเดอร์/ไฟล์ใช้ 0700/0600 ส่วน Windows ใช้ ACL ที่สืบทอดจากโปรไฟล์ผู้ใช้
+
+| ข้อมูล | ใช้เพื่ออะไร | ขอบเขตปัจจุบัน |
+| --- | --- | --- |
+| Log วินิจฉัย | เรียงเหตุการณ์และหาขั้นที่ติดขัดข้าม UI, Coordinator, Agent และ REST | JSON Lines แยกจากฐานข้อมูล; event code/feature/stage ผ่าน allowlist; เมื่อคิวเต็มหรือเขียนไม่ได้อาจมีช่องว่าง |
+| Audit คำสั่ง | ระบุผู้สั่ง เป้าหมาย เวลาและสถานะของคำสั่ง | เก็บใน `JsonStore` สูงสุด 2,000 รายการ; snapshot ที่หน้า **เหตุการณ์** อ่าน 100 รายการล่าสุด |
+| Journal ของงาน | ตัดสินผลรายเป้าหมาย/รายขั้น รวม `sending` และ `unknown` ก่อนพิจารณาส่งซ้ำ | เก็บกับงานใน `JsonStore` โดยรักษางานที่กำลังรันและงานล่าสุดตามเพดาน; log วินิจฉัยไม่ใช้แทน journal |
+| บันทึกข้อมูลวินิจฉัยเดิม | ส่ง snapshot สรุปให้ทีมสนับสนุน | เป็นการส่งออกอีกชนิดหนึ่งจาก `backend/diagnostics.cjs`; ใช้รายการล่าสุดใน snapshot ไม่ใช่ประวัติ JSON Lines ทั้งช่วง |
+
+ใน **ตั้งค่า → ข้อมูลและการสำรอง** เลือกช่วง 24 ชั่วโมง, 7 วัน หรือ 14 วัน แล้วกด **ส่งออก log วินิจฉัย** ต้องมีสิทธิ์ admin ไฟล์ JSON ให้ความสำคัญกับเหตุการณ์ล่าสุดสูงสุด 10,000 รายการของ Coordinator และ 500 รายการต่อ Agent ที่ดึงได้ โดยเลือก Agent ที่มี `lastSeen` ล่าสุดไม่เกิน 16 แหล่ง การรับ response วินิจฉัยจาก Agent จำกัด 2 MiB; รุ่นเก่าที่ไม่มี endpoint, Agent ออฟไลน์ หรือ response เกินเพดานจะแสดงเป็นแหล่งที่ดึงไม่ได้ `truncatedCount` ระบุจำนวนรายการที่ถูกตัดเพราะเพดานส่งออกซึ่งนับได้ ส่วน `truncated` เป็นจริงเมื่อมีการตัดรายการ หมุน/ลบไฟล์ในรอบโปรเซสปัจจุบัน ข้าม Agent เพราะเกินเพดาน หรือ Agent แจ้งว่าประวัติถูกตัดแม้นับย้อนหลังไม่ได้ `lostEventsKnown` แจกแจงใน `loss` ว่าหายจากคิวเต็ม เขียนไม่สำเร็จ JSON Lines ที่อ่านไม่ได้ หรือหมุน/ลบไฟล์ระหว่างรอบนี้เท่าใด ประวัติที่ถูกหมุนไฟล์หรือลบตามอายุก่อนเปิดแอปครั้งนี้นับย้อนหลังไม่ได้ (`olderEventsUnavailable`) จึงห้ามตีความว่า `lostEventsKnown: 0` แปลว่าประวัติครบทุกช่วง Agent ที่ติดต่อไม่ได้หรือเกินเพดานระบุใน `agentEvidence`, `agentSourcesUnavailable` และ `agentSourcesSkipped` โดยไม่สร้างเหตุการณ์แทนข้อมูลที่ไม่ได้รับ
+
+Agent แยกโปรเซสเก็บไฟล์ใน `~/.boxfleet-agent/diagnostic-logs/` หรือโฟลเดอร์ที่ระบุด้วย `BOXFLEET_AGENT_LOG_DIR` (เป็นโฟลเดอร์แม่ของ `diagnostic-logs/`) `/v1/diagnostic` ใช้ Agent token เดิมและส่งเฉพาะข้อมูลที่คัดแล้วเมื่อผู้ดูแลกดส่งออก นำ `correlationId` ใน `COMMAND_SENDING`/`COMMAND_FINISHED` ไปค้น `AGENT_ACTION` ใน `agentEvidence` เพื่อแยกว่าฝั่ง Agent ได้รับคำขอและตอบกลับหรือไม่ การจับคู่ไร้สายและจอสดใช้ `FEATURE_RESULT` กับ `AGENT_FEATURE` ที่มี `correlationId` เดียวกัน `sourceAlias` ของแต่ละ Agent เชื่อมกับ `hostId` ที่ถูกแทนค่าในรายการ Coordinator หาก Agent เก่าหรือออฟไลน์ให้ตรวจไฟล์ในโฮสต์นั้นด้วยผู้ดูแลระบบเอง รหัสเครื่อง/โฮสต์/ผู้ใช้/connection/session ถูกแทนค่าแบบคงที่ภายในไฟล์ส่งออกหนึ่งไฟล์; รหัส actor/host ที่ผู้ดูแลตั้งเองถูกแทนก่อนบันทึกและยังเชื่อมเหตุการณ์ข้ามการเปิดแอปได้ในโปรไฟล์เดียว `jobId` เชื่อมกับงานหน้า **งานและผลลัพธ์** ถ้าผลเป็น `unknown` ให้ตรวจเครื่องก่อนสั่งซ้ำ
+
+`FEATURE_RESULT` บันทึกชื่อฟีเจอร์และผลลัพธ์ของการจอง/คืนเครื่อง, wireless pairing, STF login, จอสด, วิดีโอ, backup/import/restore และ ADB key โดยไม่บันทึกทุกคลิกหรือเนื้อหาที่กรอก ฟิลด์ `stage` ระบุขั้นล่าสุดที่ตรวจได้ เช่น authorization, selection, validation, session, dispatch, storage หรือ refresh; ถ้าไม่ทราบขั้นจะไม่เดา Scheduler ใช้ `SCHEDULE_DUE`, `SCHEDULE_STARTED`, `SCHEDULE_SKIPPED`, `SCHEDULE_DISABLED`, `SCHEDULE_FINISHED` และ `SCHEDULE_RUN_FAILED` พร้อม `runId`/`jobId` และรหัสเหตุผลที่ปลอดภัย รวมถึงผลของงานหลังเริ่มรัน หน้า **ตั้งค่า** แสดงสถานะ log ในแอป และหน้า **โฮสต์** แสดงสถานะ log ของ Agent ล่าสุดที่ติดต่อได้ ทั้งสองหน้าแสดงจำนวนครั้งที่ log เขียนไม่สำเร็จหรือคิวเต็ม และ marker ว่ารอบก่อนยังไม่บันทึกการปิดสมบูรณ์ สิ่งนี้เป็นข้อเท็จจริงที่ตรวจพบ ไม่ยืนยันว่าแอป crash หรือระบุสาเหตุได้ เมื่อ log เขียนไม่ได้ audit/journal ยังคงเป็นหลักฐานหลัก
+
+ไฟล์ส่งออกคัดเฉพาะฟิลด์ที่อนุญาต ไม่ส่ง token, password, private key, pairing code, ข้อความที่พิมพ์, clipboard, path ส่วนตัว, ภาพ/เฟรม หรือ payload คำสั่ง แต่ยังมีเวลา `correlationId` และ `jobId` จึงส่งให้เฉพาะผู้เกี่ยวข้อง ไฟล์ JSON Lines ภายในโปรไฟล์อาจมี UUID ภายในของเครื่อง/งานก่อนการแทนค่าตอนส่งออก การทดสอบใน `tests/diagnostic-log.test.cjs`, `tests/agent.test.cjs`, `tests/core.test.cjs` และ `tests/operator.test.cjs` ครอบคลุมการคัดข้อมูล การเชื่อม Agent ผ่าน loopback ผล scheduler และการไม่เปลี่ยน audit เมื่อเขียน log ไม่ได้ `node scripts/diagnostic-ui-check.cjs` ตรวจการส่งออกผ่าน UI ด้วย simulator และ Agent loopback ที่ปิดก่อนส่งออก; ไม่ใช่การตรวจ Agent/STF หรืออุปกรณ์จริงบนเครือข่ายภาคสนาม
 
 การนำเข้าตรวจ schema และรหัสซ้ำก่อนเขียน ระหว่างงานกำลังรันให้รอจนเสร็จ แอปสร้างไฟล์ .previous ของฐานเดิม เขียนไฟล์ใหม่แล้วเปลี่ยนชื่อและหยุด schedules ที่นำเข้า หากเลือกผิด ใช้ปุ่มกู้คืนสำเนาก่อนนำเข้า ตรวจรายชื่อและโฮสต์ก่อนเปิดตารางเวลาใหม่
 
@@ -83,13 +142,13 @@ npm run agent
 
 ## ทำซ้ำชุดทดสอบอุปกรณ์โดยใช้ข้อมูลชั่วคราว
 
-สคริปต์ device-check.cjs ยอมรับ Android Emulator ที่รายงานชื่อ AVD เป็น BoxPhoneQA เท่านั้น รอบที่บันทึกใช้ system image ชนิด arm64-v8a ของ Android API 37 และ iOS Simulator runtime 26.1 บน Mac แยก ANDROID_AVD_HOME และ CoreSimulator device set ออกจากข้อมูลผู้ใช้ ตัวอย่างใช้พอร์ต 5592 ที่ว่างและ Android SDK ซึ่งติดตั้ง system image ไว้แล้ว
+สคริปต์ device-check.cjs ยอมรับ Android Emulator ที่รายงานชื่อ AVD เป็น BoxFleetQA เท่านั้น รอบที่บันทึกใช้ system image ชนิด arm64-v8a ของ Android API 37 และ iOS Simulator runtime 26.1 บน Mac แยก ANDROID_AVD_HOME และ CoreSimulator device set ออกจากข้อมูลผู้ใช้ ตัวอย่างใช้พอร์ต 5592 ที่ว่างและ Android SDK ซึ่งติดตั้ง system image ไว้แล้ว
 
 ```sh
 export ANDROID_AVD_HOME="$(mktemp -d)"
-export BOX_PHONE_SIMSET="$(mktemp -d)"
-avdmanager create avd --name BoxPhoneQA --package 'system-images;android-37.0;google_apis_playstore_ps16k;arm64-v8a' --device pixel
-emulator -avd BoxPhoneQA -port 5592 -no-snapshot -no-window >"$ANDROID_AVD_HOME/qa.log" 2>&1 &
+export BOXFLEET_SIMSET="$(mktemp -d)"
+avdmanager create avd --name BoxFleetQA --package 'system-images;android-37.0;google_apis_playstore_ps16k;arm64-v8a' --device pixel
+emulator -avd BoxFleetQA -port 5592 -no-snapshot -no-window >"$ANDROID_AVD_HOME/qa.log" 2>&1 &
 export BOX_QA_EMULATOR=emulator-5592
 adb -s "$BOX_QA_EMULATOR" wait-for-device
 ```
@@ -99,10 +158,10 @@ adb -s "$BOX_QA_EMULATOR" wait-for-device
 ```sh
 bash android-helper/build.sh fixture
 adb -s "$BOX_QA_EMULATOR" install -r android-helper/build/field-test.apk
-qa_ios_id=$(xcrun simctl --set "$BOX_PHONE_SIMSET" create BoxPhoneQA com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-26-1)
-xcrun simctl --set "$BOX_PHONE_SIMSET" boot "$qa_ios_id"
-xcrun simctl --set "$BOX_PHONE_SIMSET" bootstatus "$qa_ios_id" -b
-BOX_QA_LIVE_MS=195000 node scripts/device-check.cjs 'release/mac-arm64/Box Phone Desktop.app/Contents/MacOS/Box Phone Desktop'
+qa_ios_id=$(xcrun simctl --set "$BOXFLEET_SIMSET" create BoxFleetQA com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-26-1)
+xcrun simctl --set "$BOXFLEET_SIMSET" boot "$qa_ios_id"
+xcrun simctl --set "$BOXFLEET_SIMSET" bootstatus "$qa_ios_id" -b
+BOX_QA_LIVE_MS=195000 node scripts/device-check.cjs 'release/mac-arm64/BoxFleet.app/Contents/MacOS/BoxFleet'
 ```
 
-เมื่อจบให้ตรวจ `adb -s "$BOX_QA_EMULATOR" emu avd name` ว่าเป็น BoxPhoneQA แล้วใช้ `adb -s "$BOX_QA_EMULATOR" emu kill` ปิดเครื่องทดสอบ ใช้ `xcrun simctl --set "$BOX_PHONE_SIMSET" shutdown "$qa_ios_id"` และ `xcrun simctl --set "$BOX_PHONE_SIMSET" delete "$qa_ios_id"` กับ UDID ที่สร้างในรอบนั้น จากนั้นล้างเฉพาะโฟลเดอร์ชั่วคราวสองแห่งที่สร้างเอง
+เมื่อจบให้ตรวจ `adb -s "$BOX_QA_EMULATOR" emu avd name` ว่าเป็น BoxFleetQA แล้วใช้ `adb -s "$BOX_QA_EMULATOR" emu kill` ปิดเครื่องทดสอบ ใช้ `xcrun simctl --set "$BOXFLEET_SIMSET" shutdown "$qa_ios_id"` และ `xcrun simctl --set "$BOXFLEET_SIMSET" delete "$qa_ios_id"` กับ UDID ที่สร้างในรอบนั้น จากนั้นล้างเฉพาะโฟลเดอร์ชั่วคราวสองแห่งที่สร้างเอง
