@@ -151,6 +151,7 @@ class DeviceAgent extends EventEmitter {
         this.devices = this.devices.map((item) => ({
           ...item,
           state: "offline",
+          appleTransport: undefined,
         }));
         this.emit("update");
         throw error;
@@ -684,6 +685,7 @@ class Coordinator extends EventEmitter {
             (this.remoteDevices.get(host.id) || []).map((item) => ({
               ...item,
               state: "offline",
+              appleTransport: undefined,
             })),
           );
         }

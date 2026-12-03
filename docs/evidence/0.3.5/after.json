@@ -1,0 +1,87 @@
+[
+  {
+    "n": 0,
+    "width": 1280,
+    "height": 800,
+    "overflow": 0
+  },
+  {
+    "n": 0,
+    "width": 1440,
+    "height": 900,
+    "overflow": 0
+  },
+  {
+    "navAfterRestart": "expanded"
+  },
+  {
+    "n": 1,
+    "width": 1280,
+    "height": 800,
+    "overflow": 0,
+    "top": 143
+  },
+  {
+    "n": 1,
+    "width": 1440,
+    "height": 900,
+    "overflow": 0,
+    "top": 143
+  },
+  {
+    "n": 4,
+    "width": 1280,
+    "height": 800,
+    "overflow": 0,
+    "top": 143
+  },
+  {
+    "n": 4,
+    "width": 1440,
+    "height": 900,
+    "overflow": 0,
+    "top": 143
+  },
+  {
+    "lateResult": "A failed after B opened; reason shown on A only"
+  },
+  {
+    "batch": "ส่ง Home ไปยัง 2 เครื่อง?\nSIM-001 · ADB ในเครื่องนี้ · MacBook-Air-khxngS0mkidd.local · ว่าง · พร้อม\nSIM-002 · ADB ในเครื่องนี้ · MacBook-Air-khxngS0mkidd.local · ว่าง · พร้อม"
+  },
+  {
+    "disconnectPreview": "ส่ง Home ไปยัง 2 เครื่อง?\nSIM-001 · ADB ในเครื่องนี้ · MacBook-Air-khxngS0mkidd.local · ว่าง · พร้อม\nSIM-002 · ADB ในเครื่องนี้ · MacBook-Air-khxngS0mkidd.local · ว่าง · เครื่องออฟไลน์"
+  },
+  {
+    "offline": "รายละเอียดข้อผิดพลาด\nเครื่องไม่พร้อมเมื่อเริ่มงาน ตรวจเป้าหมายแล้วส่งใหม่"
+  },
+  {
+    "n": 12,
+    "width": 1280,
+    "height": 800,
+    "overflow": 0,
+    "top": 143
+  },
+  {
+    "geometry": {
+      "lastBottom": 713.5,
+      "barTop": 725.5,
+      "controlsClear": true
+    },
+    "width": 1280
+  },
+  {
+    "n": 12,
+    "width": 1440,
+    "height": 900,
+    "overflow": 0,
+    "top": 143
+  },
+  {
+    "geometry": {
+      "lastBottom": 813.5,
+      "barTop": 825.5,
+      "controlsClear": true
+    },
+    "width": 1440
+  }
+]

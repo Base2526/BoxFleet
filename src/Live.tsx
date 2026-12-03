@@ -7,6 +7,7 @@ export function Live({
   onWheel,
   settings,
   rotation,
+  openFocus,
   startGesture,
   endGesture,
   count,
@@ -18,6 +19,7 @@ export function Live({
   settings: Settings;
   rotation: number;
   count: React.Dispatch<React.SetStateAction<number>>;
+  openFocus?: () => void;
   startGesture?: (e: React.PointerEvent<HTMLImageElement>) => void;
   endGesture?: (e: React.PointerEvent<HTMLImageElement>) => void;
 }) {
@@ -178,50 +180,59 @@ export function Live({
     settings.width,
     settings.mbps,
   ]);
+  const frameImage = (
+    <img
+      src={image}
+      data-device={deviceId}
+      data-connection={connectionId || ""}
+      data-session={boxSession || ""}
+      data-fresh={fresh}
+      data-frame-time={last}
+      data-first-ms={firstArrival.current - openedAt.current}
+      data-sequence={sequenceNumber}
+      onWheel={(e) => {
+        if (Date.now() - received <= 4000) onWheel?.(e);
+      }}
+      draggable={false}
+      style={{
+        transform: "rotate(" + rotation + "deg)",
+        touchAction: "none",
+      }}
+      onPointerDown={(e) => {
+        if (Date.now() - received <= 4000) startGesture?.(e);
+      }}
+      onPointerUp={(e) => {
+        if (Date.now() - received <= 4000) endGesture?.(e);
+      }}
+      alt="จอสด"
+      onLoad={(e) => {
+        const c = canvas.current,
+          img = e.currentTarget;
+        if (c) {
+          if (c.width !== img.naturalWidth || c.height !== img.naturalHeight) {
+            c.width = img.naturalWidth;
+            c.height = img.naturalHeight;
+          }
+          c.getContext("2d")?.drawImage(img, 0, 0);
+        }
+      }}
+    />
+  );
   return (
-    <div>
+    <div className="live-view">
       <canvas hidden ref={canvas} />
-      {image && (
-        <img
-          src={image}
-          data-device={deviceId}
-          data-connection={connectionId || ""}
-          data-session={boxSession || ""}
-          data-fresh={fresh}
-          data-frame-time={last}
-          data-first-ms={firstArrival.current - openedAt.current}
-          data-sequence={sequenceNumber}
-          onWheel={(e) => {
-            if (Date.now() - received <= 4000) onWheel?.(e);
-          }}
-          draggable={false}
-          style={{
-            transform: "rotate(" + rotation + "deg)",
-            touchAction: "none",
-          }}
-          onPointerDown={(e) => {
-            if (Date.now() - received <= 4000) startGesture?.(e);
-          }}
-          onPointerUp={(e) => {
-            if (Date.now() - received <= 4000) endGesture?.(e);
-          }}
-          alt="จอสด"
-          onLoad={(e) => {
-            const c = canvas.current,
-              img = e.currentTarget;
-            if (c) {
-              if (
-                c.width !== img.naturalWidth ||
-                c.height !== img.naturalHeight
-              ) {
-                c.width = img.naturalWidth;
-                c.height = img.naturalHeight;
-              }
-              c.getContext("2d")?.drawImage(img, 0, 0);
-            }
-          }}
-        />
-      )}
+      {image &&
+        (openFocus ? (
+          <button
+            className="stream-open"
+            aria-label="เปิดเครื่องจากจอสด"
+            onClick={openFocus}
+          >
+            {frameImage}
+          </button>
+        ) : (
+          frameImage
+        ))}
       <button className="button" disabled={!image} onClick={record}>
         {recording ? "หยุดบันทึก WebM" : "อัดจอสด WebM"}
       </button>

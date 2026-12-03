@@ -320,7 +320,7 @@ class Stf {
       state:
         ready(d) && d.channel
           ? "device"
-          : d.status === 2
+          : d.present && d.status === 2
             ? "unauthorized"
             : "offline",
       connectionId: this.route(providerName(d), d.serial)?.id,

@@ -344,6 +344,10 @@ class AdbProvider {
               (["install", "push"].includes(action.type) ? 120000 : 15000),
           ),
         ),
+      }).catch((error) => {
+        if (args[1] === "input" && /SecurityException:[^\n]*INJECT_EVENTS/.test(error.message))
+          throw Error("โทรศัพท์ปฏิเสธคำสั่งควบคุม บน Xiaomi ให้เปิด USB debugging (Security settings) ในตัวเลือกสำหรับนักพัฒนา แล้วรีสตาร์ตและเชื่อมต่อใหม่");
+        throw error;
       }),
     ).trim();
   }

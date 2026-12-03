@@ -105,14 +105,14 @@ async function main() {
     assert.match(activity, /launcher|NexusLauncherActivity/i);
     if (evidence)
       await w.screenshot({ path: path.join(evidence, "stf-control.png") });
-    await dlg.getByRole("button", { name: "ปิด ×" }).click();
+    await dlg.getByRole("button", { name: "กลับจอรวม" }).click();
     const b = w.locator(".phone-card").filter({ hasText: "box-lab-b" }).first();
     await b.locator(".screen-button").click();
     await dlg.getByRole("button", { name: "จอง 15 นาที" }).click();
     await dlg.getByText("จอง 15 นาทีแล้ว", { exact: true }).waitFor();
-    await dlg.getByRole("button", { name: "ปิด ×" }).click();
+    await dlg.getByRole("button", { name: "กลับจอรวม" }).click();
     for (const row of [card, b]) {
-      await row.getByRole("button", { name: "เลือก", exact: true }).click();
+      await row.getByRole("checkbox").check();
       await row.getByRole("button", { name: "เปิดจอสดในการ์ด" }).click();
       await row.getByAltText("จอสด", { exact: true }).waitFor();
     }
@@ -156,7 +156,7 @@ async function main() {
       2,
     );
     for (const row of [b, card]) {
-      await row.getByRole("button", { name: "รายละเอียด", exact: true }).click();
+      await row.getByRole("button", { name: "โฟกัสเครื่องนี้", exact: true }).click();
       await dlg.getByRole("button", { name: "คืนเครื่อง", exact: true }).click();
       await dlg.getByText("คืนเครื่องแล้ว", { exact: true }).waitFor();
       const targetSerial = row === b ? "host.docker.internal:5587" : serial;
@@ -175,7 +175,7 @@ async function main() {
           throw Error("STF still reports the released reservation");
         await new Promise((r) => setTimeout(r, 120));
       }
-      if (row === b) await dlg.getByRole("button", { name: "ปิด ×" }).click();
+      if (row === b) await dlg.getByRole("button", { name: "กลับจอรวม" }).click();
     }
     await w.waitForFunction(
       async (serial) =>

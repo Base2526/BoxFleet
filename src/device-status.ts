@@ -7,6 +7,13 @@ export const stateLabel: Record<string, string> = {
   disconnected: "ไม่ได้เชื่อมต่อ",
   error: "มีปัญหา",
 };
+export function isPresent(d: Device) {
+  return (
+    d.state === "device" ||
+    d.state === "unauthorized" ||
+    (d.platform === "iOS" && d.state === "offline" && !!d.appleTransport)
+  );
+}
 export function commandReady(d: Device) {
   if (d.state !== "device" || d.identityPending || d.reservedByOther)
     return false;

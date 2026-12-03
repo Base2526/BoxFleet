@@ -118,7 +118,7 @@ const { _electron } = require("playwright-core"),
     await w.locator(".phone-card .screen-button").first().click();
     await w.getByRole("dialog").waitFor();
     result.iosDetailsOpened = true;
-    await w.getByRole("button", { name: "ปิด ×" }).click();
+    await w.getByRole("button", { name: "กลับจอรวม" }).click();
     await w.locator("nav button").filter({ hasText: "โฮสต์" }).click();
     await labLogin(app, w);
     result.macro = await w.evaluate(async () => {

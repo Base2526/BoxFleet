@@ -373,6 +373,7 @@ async function flow() {
     await w.getByPlaceholder("ชื่อกลุ่มใหม่").fill("QA");
     await w.getByRole("button", { name: "สร้างกลุ่ม" }).click();
     await w.getByRole("button", { name: "รายละเอียด" }).first().click();
+    await w.getByText("แก้ไขทะเบียน", { exact: true }).click();
     await w
       .locator(".focus-controls select")
       .first()
@@ -383,7 +384,7 @@ async function flow() {
     await w.locator(".phone-card").first().waitFor();
     await w.locator(".screen-button").first().click();
     await w.locator(".focus-screen img").waitFor();
-    await w.getByRole("button", { name: "ปิด ×" }).click();
+    await w.getByRole("button", { name: "กลับจอรวม" }).click();
     await w.getByRole("button", { name: "เลือกทั้งหมด" }).click();
     w.once("dialog", (d) => d.accept());
     await w.getByRole("button", { name: "Home", exact: true }).click();
@@ -408,7 +409,7 @@ async function flow() {
       };
     });
     await w.locator(".screen-button").nth(0).click();
-    await w.getByRole("button", { name: "ปิด ×" }).click();
+    await w.getByRole("button", { name: "กลับจอรวม" }).click();
     await w.locator(".screen-button").nth(1).click();
     await w.locator(".focus-screen img").waitFor();
     await new Promise((r) => setTimeout(r, 1050));
@@ -428,13 +429,15 @@ async function flow() {
           e.deviceId === snap.devices.find((d) => d.serial === "SIM-002").id,
       );
     });
+    await w.getByText("ข้อความ ไฟล์ และ Macro", {exact:true}).click();
     await w.getByLabel("บันทึกคำสั่งลง Macro").check();
     await w
       .getByRole("dialog")
       .getByRole("button", { name: "Home", exact: true })
       .click();
-    await w.getByRole("button", { name: "ปิด ×" }).click();
+    await w.getByRole("button", { name: "กลับจอรวม" }).click();
     await w.getByRole("button", { name: "เลือกทั้งหมด" }).click();
+    await w.getByText("คำสั่งเพิ่มเติม", { exact: true }).click();
     await w
       .locator("summary")
       .filter({ hasText: "เครื่องที่เลือกและทะเบียน" })

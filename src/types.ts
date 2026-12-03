@@ -38,6 +38,7 @@ export type Device = {
 };
 export type Group = { id: string; name: string };
 export type JobTarget = {
+  finishedAt?: string;
   deviceId: string;
   state: string;
   evidence?: string;

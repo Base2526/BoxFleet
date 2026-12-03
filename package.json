@@ -1,6 +1,6 @@
 {
   "name": "box-phone-desktop",
-  "version": "0.3.2",
+  "version": "0.3.5",
   "private": true,
   "description": "Android phone farm desktop manager",
   "main": "electron/main.cjs",

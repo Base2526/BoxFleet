@@ -1,0 +1,25 @@
+{
+  "provider": "Box simulator",
+  "results": [
+    {
+      "registered": 16,
+      "present": 16,
+      "commandReady": 15
+    },
+    {
+      "registered": 16,
+      "present": 1,
+      "commandReady": 1
+    },
+    {
+      "registered": 16,
+      "present": 0,
+      "commandReady": 0
+    },
+    {
+      "registered": 16,
+      "present": 3,
+      "commandReady": 3
+    }
+  ]
+}
