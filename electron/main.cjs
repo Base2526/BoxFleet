@@ -645,19 +645,8 @@ app.whenReady().then(() => {
           const index = nextAgent++;
           try {
             const remote = await coordinator.requestHost(agents[index], "GET", `/v1/diagnostic?hours=${hours}`);
-            if (remote.schemaVersion !== 1 || !Array.isArray(remote.events)) throw Error("Invalid agent evidence");
-            agentEvidence[index] = { sourceIndex: index, sourceAlias: sourceAlias(agents[index]), status: "available",
-              schemaVersion: remote.schemaVersion, truncated: remote.truncated,
-              truncatedCount: remote.truncatedCount, lostEventsKnown: remote.lostEventsKnown,
-              events: remote.events.slice(-500).filter((row) => row && typeof row.at === "string" &&
-                /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d/.test(row.at) && !Number.isNaN(Date.parse(row.at)))
-                .map((row) => require("../backend/diagnostic-log.cjs").safeRecord(row.code, row, row.at))
-                .filter(Boolean).map((row) => {
-                  for (const key of ["deviceId", "hostId", "actorId", "connectionId", "sessionId"])
-                    if (row[key]) row[key] = require("node:crypto").createHmac("sha256", aliasSalt)
-                      .update(`${index}:${key}:${row[key]}`).digest("hex").slice(0, 16);
-                  return row;
-                }) };
+            agentEvidence[index] = require("./diagnostic-agent-evidence.cjs")
+              .agentEvidence(remote, index, sourceAlias(agents[index]), aliasSalt, bundle);
           } catch { agentEvidence[index] = { sourceIndex: index,
             sourceAlias: sourceAlias(agents[index]), status: "unavailable", reasonCode: "unknown" }; }
         }
@@ -666,9 +655,10 @@ app.whenReady().then(() => {
       bundle.agentSourcesTotal = agents.length;
       bundle.agentSourcesSkipped = agents.length - includedAgents;
       bundle.agentSourcesUnavailable = agentEvidence.filter((item) => item.status === "unavailable").length;
-      bundle.truncatedCount += agentEvidence.reduce((sum, item) => sum + (item.status === "available" && Number.isSafeInteger(item.truncatedCount) ? item.truncatedCount : 0), 0);
-      bundle.lostEventsKnown += agentEvidence.reduce((sum, item) => sum + (item.status === "available" && Number.isSafeInteger(item.lostEventsKnown) ? item.lostEventsKnown : 0), 0);
-      bundle.truncated ||= bundle.truncatedCount > 0 || bundle.agentSourcesSkipped > 0;
+      bundle.truncatedCount += agentEvidence.reduce((sum, item) => sum + (item.status === "available" ? item.truncatedCount : 0), 0);
+      bundle.lostEventsKnown += agentEvidence.reduce((sum, item) => sum + (item.status === "available" ? item.lostEventsKnown : 0), 0);
+      bundle.truncated ||= bundle.truncatedCount > 0 || bundle.agentSourcesSkipped > 0 ||
+        agentEvidence.some((item) => item.status === "available" && item.truncated);
       await fs.promises.writeFile(result.filePath, JSON.stringify(bundle, null, 2), { mode: 0o600 });
       log("LOG_EXPORTED", { outcome: "succeeded", count: bundle.events.length });
       return true;

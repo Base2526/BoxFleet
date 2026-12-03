@@ -734,7 +734,9 @@ class Coordinator extends EventEmitter {
           : 15000,
       ),
     });
-    const data = await response.json();
+    const data = pathname.startsWith("/v1/diagnostic?")
+      ? await require("./bounded-json.cjs").readBoundedJson(response)
+      : await response.json();
     if (!response.ok)
       throw Object.assign(
         new Error(data.error || `Host request failed: ${response.status}`),

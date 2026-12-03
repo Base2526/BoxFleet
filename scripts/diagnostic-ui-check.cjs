@@ -8,6 +8,7 @@ const crypto = require("node:crypto");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
+const http = require("node:http");
 
 async function main() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "boxfleet-diagnostic-ui-"));
@@ -15,6 +16,7 @@ async function main() {
   const exportTwo = path.join(root, "offline-agent.json");
   let app;
   let agent;
+  let legacyProxy;
   async function readWhenWritten(file) {
     for (let attempt = 0; attempt < 50; attempt++) {
       try { return JSON.parse(await fs.readFile(file, "utf8")); }
@@ -26,8 +28,9 @@ async function main() {
     throw Error("Diagnostic export did not create a file");
   }
   try {
-    app = await _electron.launch({ executablePath: require("electron"),
-      args: [".", "--user-data-dir=" + path.join(root, "profile")],
+    const packaged = process.argv[2];
+    app = await _electron.launch({ executablePath: packaged || require("electron"),
+      args: [...(packaged ? [] : ["."]), "--user-data-dir=" + path.join(root, "profile")],
       env: { ...process.env, BOXFLEET_SIMULATOR: "2", BOXFLEET_ALL_READY: "1", BOXFLEET_SIM_FAULTS: "0" } });
     const page = await app.firstWindow();
     await page.waitForFunction(async () => (await window.boxFleet.snapshot()).devices.length === 2);
@@ -111,6 +114,58 @@ async function main() {
     await page.getByLabel("Token สำหรับเชื่อมต่อ").fill(token);
     await page.getByRole("button", { name: "ตรวจและเพิ่มโฮสต์" }).click();
     await page.locator(".notice").getByText("ตรวจการเชื่อมต่อและเพิ่มโฮสต์แล้ว").waitFor();
+    let legacyMode = "truncated";
+    legacyProxy = http.createServer(async (request, response) => {
+      if (request.url?.startsWith("/v1/diagnostic?")) {
+        response.writeHead(legacyMode === "truncated" ? 200 : 404, { "content-type": "application/json" });
+        response.end(JSON.stringify(legacyMode === "truncated"
+          ? { schemaVersion: 1, events: [], truncated: true, truncatedCount: 0, lostEventsKnown: 0 }
+          : { error: "Unknown route" }));
+        return;
+      }
+      try {
+        const chunks = [];
+        for await (const chunk of request) chunks.push(chunk);
+        const upstream = await fetch(new URL(request.url, url), { method: request.method,
+          headers: { authorization: request.headers.authorization,
+            ...(chunks.length ? { "content-type": "application/json" } : {}) },
+          body: chunks.length ? Buffer.concat(chunks) : undefined });
+        response.writeHead(upstream.status, { "content-type": "application/json" });
+        response.end(Buffer.from(await upstream.arrayBuffer()));
+      } catch {
+        response.writeHead(502, { "content-type": "application/json" });
+        response.end(JSON.stringify({ error: "Proxy unavailable" }));
+      }
+    });
+    await new Promise((resolve) => legacyProxy.listen(0, "127.0.0.1", resolve));
+    await page.getByLabel("ชื่อโฮสต์").fill("Legacy Agent fixture");
+    await page.getByLabel("HTTPS URL").fill(`http://127.0.0.1:${legacyProxy.address().port}`);
+    await page.getByLabel("Token สำหรับเชื่อมต่อ").fill(token);
+    await page.getByRole("button", { name: "ตรวจและเพิ่มโฮสต์" }).click();
+    await page.getByRole("button", { name: "ตั้งค่า", exact: true }).click();
+    await page.getByRole("tab", { name: "ข้อมูลและการสำรอง" }).click();
+    const truncatedExport = path.join(root, "truncated-agent.json");
+    await app.evaluate(({ dialog }, file) => {
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath: file });
+    }, truncatedExport);
+    await page.getByRole("button", { name: "ส่งออก log วินิจฉัย" }).click();
+    const truncatedBundle = await readWhenWritten(truncatedExport);
+    assert.equal(truncatedBundle.truncated, true);
+    assert.equal(truncatedBundle.agentSourcesUnavailable, 0);
+    assert(truncatedBundle.agentEvidence.some((item) => item.status === "available" && item.truncated === true));
+    legacyMode = "legacy";
+    const legacyExport = path.join(root, "legacy-agent.json");
+    await app.evaluate(({ dialog }, file) => {
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath: file });
+    }, legacyExport);
+    await page.getByRole("button", { name: "ส่งออก log วินิจฉัย" }).click();
+    const legacyBundle = await readWhenWritten(legacyExport);
+    assert.equal(legacyBundle.agentSourcesTotal, 2);
+    assert.equal(legacyBundle.agentSourcesUnavailable, 1);
+    assert.equal(legacyBundle.agentEvidence.filter((item) => item.status === "available").length, 1);
+    legacyProxy.closeAllConnections();
+    await new Promise((resolve) => legacyProxy.close(resolve));
+    legacyProxy = null;
     agent.kill();
     await once(agent, "exit");
     agent = null;
@@ -127,8 +182,9 @@ async function main() {
     assert(second.agentEvidence.some((item) => item.status === "unavailable"));
     assert(!JSON.stringify(second).includes(token));
     assert(!JSON.stringify(second).includes("SIM-"));
-    console.log("Electron simulator UI: F2, floating window, clipboard paste, WebM, 24h/7d/14d diagnostic export and offline Agent passed");
+    console.log("Electron simulator UI: F2, floating window, clipboard paste, WebM, diagnostic ranges, truncated/legacy/offline Agent passed");
   } finally {
+    if (legacyProxy) { legacyProxy.closeAllConnections(); await new Promise((resolve) => legacyProxy.close(resolve)); }
     if (agent) { agent.kill(); await once(agent, "exit").catch(() => {}); }
     if (app) await app.close().catch(() => {});
     const resolvedRoot = await fs.realpath(root);
