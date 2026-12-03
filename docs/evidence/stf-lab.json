@@ -1,0 +1,73 @@
+{
+  "at": "2026-12-02T17:25:08.090Z",
+  "registry": 2,
+  "commandReady": 2,
+  "liveScreens": 2,
+  "checks": [
+    {
+      "name": "external user owns B",
+      "result": true
+    },
+    {
+      "name": "two Box operators and a viewer",
+      "result": true
+    },
+    {
+      "name": "two live providers",
+      "result": {
+        "elapsedMs": 120014,
+        "firstFrameMs": 442,
+        "lastFrame": 1796232412904,
+        "receivedSequences": [
+          7,
+          155
+        ],
+        "width": 360
+      }
+    },
+    {
+      "name": "APK reaches the selected device",
+      "result": [
+        {
+          "file": "box-input.apk",
+          "bytes": 16892,
+          "sha256": "77e00948a720b2d81e635d46a0978328be86f72298d62f1aeededb2f1d12b617",
+          "provider": "box-lab-linux",
+          "verifiedOnDevice": true
+        },
+        {
+          "file": "field-test.apk",
+          "bytes": 12715,
+          "sha256": "dac7fe91651dbe51066ddd1dfabb0bf772bb2a6ef4d48e4d443ed6a3e5eaadc5",
+          "provider": "box-lab-linux",
+          "verifiedOnDevice": true
+        }
+      ]
+    },
+    {
+      "name": "Thai and emoji arrive in the field",
+      "result": "field text matched, password field refused"
+    },
+    {
+      "name": "file verified on Android",
+      "result": "5a5ad55ecf26f5fd6b2462a8e394117f62485bda9a45eeddfc1020c76bc7a106"
+    },
+    {
+      "name": "gestures and app launch",
+      "result": true
+    },
+    {
+      "name": "external release stops input and B continues",
+      "result": true
+    },
+    {
+      "name": "real command with a dropped acknowledgement",
+      "result": {
+        "homeVerifiedOnAndroid": true,
+        "displayedOutcome": "unknown"
+      }
+    }
+  ],
+  "errors": [],
+  "closedStreamHandles": 0
+}

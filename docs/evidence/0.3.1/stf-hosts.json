@@ -1,0 +1,46 @@
+{
+  "at": "2026-12-03T01:09:36.483164+00:00",
+  "phase": "point-in-time during packaged QA on one Docker Desktop host",
+  "containers": [
+    {
+      "Name": "boxqa-stf-a",
+      "CPUPerc": "3.14%",
+      "MemUsage": "1.017GiB / 11.42GiB",
+      "NetIO": "118MB / 117MB",
+      "BlockIO": "86.1MB / 135kB",
+      "PIDs": "202"
+    },
+    {
+      "Name": "boxqa-provider-b",
+      "CPUPerc": "0.00%",
+      "MemUsage": "0B / 0B",
+      "NetIO": "0B / 0B",
+      "BlockIO": "0B / 0B",
+      "PIDs": "0"
+    },
+    {
+      "Name": "boxqa-adb-a",
+      "CPUPerc": "0.02%",
+      "MemUsage": "21.93MiB / 11.42GiB",
+      "NetIO": "118MB / 117MB",
+      "BlockIO": "10.4MB / 4.1kB",
+      "PIDs": "10"
+    },
+    {
+      "Name": "boxqa-adb-b",
+      "CPUPerc": "0.01%",
+      "MemUsage": "12.66MiB / 11.42GiB",
+      "NetIO": "67.8MB / 70.7MB",
+      "BlockIO": "0B / 4.1kB",
+      "PIDs": "10"
+    },
+    {
+      "Name": "boxqa-db",
+      "CPUPerc": "1.25%",
+      "MemUsage": "324MiB / 11.42GiB",
+      "NetIO": "3.84MB / 13.9MB",
+      "BlockIO": "34.3MB / 11MB",
+      "PIDs": "79"
+    }
+  ]
+}

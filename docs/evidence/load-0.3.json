@@ -1,0 +1,567 @@
+{
+  "at": "2026-12-02T17:22:33.963Z",
+  "packaged": true,
+  "flow": "เปิดหน้าเครื่องว่าง สร้างและกรองกลุ่ม เปิดภาพ สั่ง Home ตรวจผลรายเครื่อง เปิดโปรไฟล์เดิมอีกครั้ง สลับ A→B ขณะเฟรม A ช้าและตรวจภาพ ชื่อ และเครื่องที่รับการแตะ",
+  "checks": [
+    "group persistence",
+    "late frame and gesture routing",
+    "bulk metadata",
+    "batch screenshot files",
+    "macro recorder and reorder",
+    "dry run without input",
+    "macro replay"
+  ],
+  "host": {
+    "cpu": "Apple M4",
+    "ramGiB": 16,
+    "network": "loopback"
+  },
+  "results": [
+    {
+      "registry": 10,
+      "commandReady": 10,
+      "unknown": 0,
+      "liveScreens": 0,
+      "hosts": 2,
+      "concurrentJobs": 2,
+      "sent": 10,
+      "results": 10,
+      "succeeded": 10,
+      "failed": 0,
+      "batchMs": 64,
+      "commandP50Ms": 26,
+      "commandP95Ms": 30,
+      "queueP95Ms": 31.83891699999998,
+      "frameIntervalP95Ms": 16.800000000745058,
+      "coordinatorRssMiB": 190,
+      "searchResponseMs": 105,
+      "scenario": "ready",
+      "electronProcesses": [
+        {
+          "type": "Browser",
+          "cpuPercent": 0,
+          "workingSetKiB": 194896
+        },
+        {
+          "type": "GPU",
+          "cpuPercent": 0,
+          "workingSetKiB": 101600
+        },
+        {
+          "type": "Utility",
+          "cpuPercent": 0,
+          "workingSetKiB": 48464
+        },
+        {
+          "type": "Tab",
+          "cpuPercent": 0,
+          "workingSetKiB": 164192
+        }
+      ]
+    },
+    {
+      "registry": 10,
+      "commandReady": 8,
+      "unknown": 0,
+      "liveScreens": 0,
+      "hosts": 2,
+      "concurrentJobs": 2,
+      "sent": 8,
+      "results": 10,
+      "succeeded": 8,
+      "failed": 2,
+      "batchMs": 37,
+      "commandP50Ms": 24,
+      "commandP95Ms": 25,
+      "queueP95Ms": 3.7879159999999956,
+      "frameIntervalP95Ms": 15.100000001490116,
+      "coordinatorRssMiB": 190,
+      "searchResponseMs": 108,
+      "scenario": "partial-offline",
+      "electronProcesses": [
+        {
+          "type": "Browser",
+          "cpuPercent": 0,
+          "workingSetKiB": 194848
+        },
+        {
+          "type": "GPU",
+          "cpuPercent": 0,
+          "workingSetKiB": 100768
+        },
+        {
+          "type": "Utility",
+          "cpuPercent": 0,
+          "workingSetKiB": 48544
+        },
+        {
+          "type": "Tab",
+          "cpuPercent": 0,
+          "workingSetKiB": 163952
+        }
+      ]
+    },
+    {
+      "registry": 40,
+      "commandReady": 40,
+      "unknown": 0,
+      "liveScreens": 0,
+      "hosts": 2,
+      "concurrentJobs": 2,
+      "sent": 40,
+      "results": 40,
+      "succeeded": 40,
+      "failed": 0,
+      "batchMs": 140,
+      "commandP50Ms": 23,
+      "commandP95Ms": 29,
+      "queueP95Ms": 101.56462499999998,
+      "frameIntervalP95Ms": 16.5,
+      "coordinatorRssMiB": 194,
+      "searchResponseMs": 112,
+      "scenario": "ready",
+      "electronProcesses": [
+        {
+          "type": "Browser",
+          "cpuPercent": 0,
+          "workingSetKiB": 199216
+        },
+        {
+          "type": "GPU",
+          "cpuPercent": 0,
+          "workingSetKiB": 102320
+        },
+        {
+          "type": "Utility",
+          "cpuPercent": 0,
+          "workingSetKiB": 48528
+        },
+        {
+          "type": "Tab",
+          "cpuPercent": 0,
+          "workingSetKiB": 172368
+        }
+      ]
+    },
+    {
+      "registry": 40,
+      "commandReady": 38,
+      "unknown": 0,
+      "liveScreens": 0,
+      "hosts": 2,
+      "concurrentJobs": 2,
+      "sent": 38,
+      "results": 40,
+      "succeeded": 38,
+      "failed": 2,
+      "batchMs": 142,
+      "commandP50Ms": 23,
+      "commandP95Ms": 31,
+      "queueP95Ms": 101.99641700000006,
+      "frameIntervalP95Ms": 16.59999999962747,
+      "coordinatorRssMiB": 194,
+      "searchResponseMs": 103,
+      "scenario": "partial-offline",
+      "electronProcesses": [
+        {
+          "type": "Browser",
+          "cpuPercent": 0,
+          "workingSetKiB": 199104
+        },
+        {
+          "type": "GPU",
+          "cpuPercent": 0,
+          "workingSetKiB": 102512
+        },
+        {
+          "type": "Utility",
+          "cpuPercent": 0,
+          "workingSetKiB": 48560
+        },
+        {
+          "type": "Tab",
+          "cpuPercent": 0,
+          "workingSetKiB": 172080
+        }
+      ]
+    },
+    {
+      "registry": 100,
+      "commandReady": 100,
+      "unknown": 0,
+      "liveScreens": 0,
+      "hosts": 2,
+      "concurrentJobs": 2,
+      "sent": 100,
+      "results": 100,
+      "succeeded": 100,
+      "failed": 0,
+      "batchMs": 444,
+      "commandP50Ms": 28,
+      "commandP95Ms": 40,
+      "queueP95Ms": 352.1974160000001,
+      "frameIntervalP95Ms": 15.900000000372529,
+      "coordinatorRssMiB": 221,
+      "searchResponseMs": 119,
+      "scenario": "ready",
+      "electronProcesses": [
+        {
+          "type": "Browser",
+          "cpuPercent": 0,
+          "workingSetKiB": 227056
+        },
+        {
+          "type": "GPU",
+          "cpuPercent": 0,
+          "workingSetKiB": 102048
+        },
+        {
+          "type": "Utility",
+          "cpuPercent": 0,
+          "workingSetKiB": 48496
+        },
+        {
+          "type": "Tab",
+          "cpuPercent": 0,
+          "workingSetKiB": 180064
+        }
+      ]
+    },
+    {
+      "registry": 100,
+      "commandReady": 98,
+      "unknown": 0,
+      "liveScreens": 0,
+      "hosts": 2,
+      "concurrentJobs": 2,
+      "sent": 98,
+      "results": 100,
+      "succeeded": 98,
+      "failed": 2,
+      "batchMs": 358,
+      "commandP50Ms": 24,
+      "commandP95Ms": 33,
+      "queueP95Ms": 296.19916600000005,
+      "frameIntervalP95Ms": 16.5,
+      "coordinatorRssMiB": 221,
+      "searchResponseMs": 112,
+      "scenario": "partial-offline",
+      "electronProcesses": [
+        {
+          "type": "Browser",
+          "cpuPercent": 0,
+          "workingSetKiB": 226592
+        },
+        {
+          "type": "GPU",
+          "cpuPercent": 0,
+          "workingSetKiB": 103344
+        },
+        {
+          "type": "Utility",
+          "cpuPercent": 0,
+          "workingSetKiB": 48512
+        },
+        {
+          "type": "Tab",
+          "cpuPercent": 0,
+          "workingSetKiB": 177936
+        }
+      ]
+    },
+    {
+      "registry": 200,
+      "commandReady": 200,
+      "unknown": 0,
+      "liveScreens": 0,
+      "hosts": 2,
+      "concurrentJobs": 2,
+      "sent": 200,
+      "results": 200,
+      "succeeded": 200,
+      "failed": 0,
+      "batchMs": 952,
+      "commandP50Ms": 37,
+      "commandP95Ms": 41,
+      "queueP95Ms": 855.0255,
+      "frameIntervalP95Ms": 14.099999999627471,
+      "coordinatorRssMiB": 238,
+      "searchResponseMs": 105,
+      "scenario": "ready",
+      "electronProcesses": [
+        {
+          "type": "Browser",
+          "cpuPercent": 0,
+          "workingSetKiB": 243952
+        },
+        {
+          "type": "GPU",
+          "cpuPercent": 0,
+          "workingSetKiB": 103168
+        },
+        {
+          "type": "Utility",
+          "cpuPercent": 0,
+          "workingSetKiB": 48896
+        },
+        {
+          "type": "Tab",
+          "cpuPercent": 0,
+          "workingSetKiB": 214304
+        }
+      ]
+    },
+    {
+      "registry": 200,
+      "commandReady": 198,
+      "unknown": 0,
+      "liveScreens": 0,
+      "hosts": 2,
+      "concurrentJobs": 2,
+      "sent": 198,
+      "results": 200,
+      "succeeded": 198,
+      "failed": 2,
+      "batchMs": 904,
+      "commandP50Ms": 35,
+      "commandP95Ms": 44,
+      "queueP95Ms": 815.8427920000001,
+      "frameIntervalP95Ms": 15.300000000745058,
+      "coordinatorRssMiB": 239,
+      "searchResponseMs": 104,
+      "scenario": "partial-offline",
+      "electronProcesses": [
+        {
+          "type": "Browser",
+          "cpuPercent": 0,
+          "workingSetKiB": 245488
+        },
+        {
+          "type": "GPU",
+          "cpuPercent": 0,
+          "workingSetKiB": 102656
+        },
+        {
+          "type": "Utility",
+          "cpuPercent": 0,
+          "workingSetKiB": 48800
+        },
+        {
+          "type": "Tab",
+          "cpuPercent": 0,
+          "workingSetKiB": 206944
+        }
+      ]
+    },
+    {
+      "registry": 10,
+      "commandReady": 8,
+      "unknown": 0,
+      "liveScreens": 0,
+      "hosts": 2,
+      "concurrentJobs": 2,
+      "sent": 8,
+      "results": 10,
+      "succeeded": 8,
+      "failed": 2,
+      "batchMs": 40,
+      "commandP50Ms": 23,
+      "commandP95Ms": 24,
+      "queueP95Ms": 3.412458000000015,
+      "frameIntervalP95Ms": 15.299999998882413,
+      "coordinatorRssMiB": 191,
+      "searchResponseMs": 109,
+      "scenario": "reserved-by-other",
+      "electronProcesses": [
+        {
+          "type": "Browser",
+          "cpuPercent": 0,
+          "workingSetKiB": 195824
+        },
+        {
+          "type": "GPU",
+          "cpuPercent": 0,
+          "workingSetKiB": 101440
+        },
+        {
+          "type": "Utility",
+          "cpuPercent": 0,
+          "workingSetKiB": 48496
+        },
+        {
+          "type": "Tab",
+          "cpuPercent": 0,
+          "workingSetKiB": 166912
+        }
+      ]
+    },
+    {
+      "registry": 40,
+      "commandReady": 38,
+      "unknown": 0,
+      "liveScreens": 0,
+      "hosts": 2,
+      "concurrentJobs": 2,
+      "sent": 38,
+      "results": 40,
+      "succeeded": 38,
+      "failed": 2,
+      "batchMs": 143,
+      "commandP50Ms": 23,
+      "commandP95Ms": 29,
+      "queueP95Ms": 101.22854099999995,
+      "frameIntervalP95Ms": 17.09999999962747,
+      "coordinatorRssMiB": 196,
+      "searchResponseMs": 104,
+      "scenario": "reserved-by-other",
+      "electronProcesses": [
+        {
+          "type": "Browser",
+          "cpuPercent": 0,
+          "workingSetKiB": 200480
+        },
+        {
+          "type": "GPU",
+          "cpuPercent": 0,
+          "workingSetKiB": 102016
+        },
+        {
+          "type": "Utility",
+          "cpuPercent": 0,
+          "workingSetKiB": 48496
+        },
+        {
+          "type": "Tab",
+          "cpuPercent": 0,
+          "workingSetKiB": 173792
+        }
+      ]
+    },
+    {
+      "registry": 100,
+      "commandReady": 98,
+      "unknown": 0,
+      "liveScreens": 0,
+      "hosts": 2,
+      "concurrentJobs": 2,
+      "sent": 98,
+      "results": 100,
+      "succeeded": 98,
+      "failed": 2,
+      "batchMs": 336,
+      "commandP50Ms": 24,
+      "commandP95Ms": 33,
+      "queueP95Ms": 282.15887499999997,
+      "frameIntervalP95Ms": 16.59999999962747,
+      "coordinatorRssMiB": 221,
+      "searchResponseMs": 118,
+      "scenario": "reserved-by-other",
+      "electronProcesses": [
+        {
+          "type": "Browser",
+          "cpuPercent": 0,
+          "workingSetKiB": 227232
+        },
+        {
+          "type": "GPU",
+          "cpuPercent": 0,
+          "workingSetKiB": 101472
+        },
+        {
+          "type": "Utility",
+          "cpuPercent": 0,
+          "workingSetKiB": 48448
+        },
+        {
+          "type": "Tab",
+          "cpuPercent": 0,
+          "workingSetKiB": 180160
+        }
+      ]
+    },
+    {
+      "registry": 200,
+      "commandReady": 198,
+      "unknown": 0,
+      "liveScreens": 0,
+      "hosts": 2,
+      "concurrentJobs": 2,
+      "sent": 198,
+      "results": 200,
+      "succeeded": 198,
+      "failed": 2,
+      "batchMs": 897,
+      "commandP50Ms": 35,
+      "commandP95Ms": 41,
+      "queueP95Ms": 803.4089170000001,
+      "frameIntervalP95Ms": 14.599999999627471,
+      "coordinatorRssMiB": 242,
+      "searchResponseMs": 107,
+      "scenario": "reserved-by-other",
+      "electronProcesses": [
+        {
+          "type": "Browser",
+          "cpuPercent": 0,
+          "workingSetKiB": 247712
+        },
+        {
+          "type": "GPU",
+          "cpuPercent": 0,
+          "workingSetKiB": 102768
+        },
+        {
+          "type": "Utility",
+          "cpuPercent": 0,
+          "workingSetKiB": 48800
+        },
+        {
+          "type": "Tab",
+          "cpuPercent": 0,
+          "workingSetKiB": 215472
+        }
+      ]
+    },
+    {
+      "registry": 200,
+      "commandReady": 200,
+      "unknown": 0,
+      "liveScreens": 8,
+      "hosts": 2,
+      "concurrentJobs": 2,
+      "sent": 200,
+      "results": 200,
+      "succeeded": 200,
+      "failed": 0,
+      "batchMs": 915,
+      "commandP50Ms": 35,
+      "commandP95Ms": 40,
+      "queueP95Ms": 822.0969170000001,
+      "frameIntervalP95Ms": 14.800000000745058,
+      "coordinatorRssMiB": 257,
+      "searchResponseMs": 104,
+      "scenario": "ready",
+      "electronProcesses": [
+        {
+          "type": "Browser",
+          "cpuPercent": 0,
+          "workingSetKiB": 263280
+        },
+        {
+          "type": "GPU",
+          "cpuPercent": 0,
+          "workingSetKiB": 105136
+        },
+        {
+          "type": "Utility",
+          "cpuPercent": 0,
+          "workingSetKiB": 48864
+        },
+        {
+          "type": "Tab",
+          "cpuPercent": 0,
+          "workingSetKiB": 228096
+        }
+      ]
+    }
+  ]
+}

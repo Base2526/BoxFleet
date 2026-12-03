@@ -1,0 +1,219 @@
+{
+  "at": "2026-12-03T01:10:47.483Z",
+  "registry": 2,
+  "commandReady": 2,
+  "liveScreens": 2,
+  "checks": [
+    {
+      "name": "external user owns B",
+      "result": true
+    },
+    {
+      "name": "two Box operators and a viewer",
+      "result": true
+    },
+    {
+      "name": "two live providers",
+      "result": {
+        "elapsedMs": 120057,
+        "firstFrameMs": 482,
+        "lastFrame": 1796260367545,
+        "firstFrameMsByDevice": [
+          482,
+          482
+        ],
+        "lastFrameByDevice": [
+          1796260367545,
+          1796260367483
+        ],
+        "observedGap": true,
+        "recovered": true,
+        "receivedSequences": [
+          1705,
+          1264
+        ],
+        "width": 360
+      }
+    },
+    {
+      "name": "APK reaches the selected device",
+      "result": [
+        {
+          "file": "box-input.apk",
+          "bytes": 16892,
+          "sha256": "77e00948a720b2d81e635d46a0978328be86f72298d62f1aeededb2f1d12b617",
+          "provider": "box-lab-linux",
+          "verifiedOnDevice": true
+        },
+        {
+          "file": "field-test.apk",
+          "bytes": 16892,
+          "sha256": "39d01263d7805296c3880cc510dbbe82d2ec5712bd0136fa4c84382d7f48bffe",
+          "provider": "box-lab-linux",
+          "verifiedOnDevice": true
+        }
+      ]
+    },
+    {
+      "name": "Thai and emoji arrive in the field",
+      "result": "field text matched, password field refused"
+    },
+    {
+      "name": "file verified on Android",
+      "result": "5a5ad55ecf26f5fd6b2462a8e394117f62485bda9a45eeddfc1020c76bc7a106"
+    },
+    {
+      "name": "gestures in portrait and landscape",
+      "result": [
+        {
+          "orientation": "portrait",
+          "type": "tap",
+          "coordinates": [
+            108,
+            192,
+            108,
+            192
+          ]
+        },
+        {
+          "orientation": "portrait",
+          "type": "tap",
+          "coordinates": [
+            971,
+            192,
+            971,
+            192
+          ]
+        },
+        {
+          "orientation": "portrait",
+          "type": "tap",
+          "coordinates": [
+            971,
+            1727,
+            971,
+            1727
+          ]
+        },
+        {
+          "orientation": "portrait",
+          "type": "tap",
+          "coordinates": [
+            108,
+            1727,
+            108,
+            1727
+          ]
+        },
+        {
+          "orientation": "portrait",
+          "type": "long-press",
+          "coordinates": [
+            540,
+            960,
+            540,
+            960
+          ]
+        },
+        {
+          "orientation": "portrait",
+          "type": "swipe",
+          "coordinates": [
+            540,
+            1439,
+            540,
+            480
+          ]
+        },
+        {
+          "orientation": "landscape",
+          "type": "tap",
+          "coordinates": [
+            192,
+            108,
+            192,
+            108
+          ]
+        },
+        {
+          "orientation": "landscape",
+          "type": "tap",
+          "coordinates": [
+            1727,
+            108,
+            1727,
+            108
+          ]
+        },
+        {
+          "orientation": "landscape",
+          "type": "tap",
+          "coordinates": [
+            1727,
+            971,
+            1727,
+            971
+          ]
+        },
+        {
+          "orientation": "landscape",
+          "type": "tap",
+          "coordinates": [
+            192,
+            971,
+            192,
+            971
+          ]
+        },
+        {
+          "orientation": "landscape",
+          "type": "long-press",
+          "coordinates": [
+            960,
+            540,
+            960,
+            540
+          ]
+        },
+        {
+          "orientation": "landscape",
+          "type": "swipe",
+          "coordinates": [
+            960,
+            809,
+            960,
+            270
+          ]
+        }
+      ]
+    },
+    {
+      "name": "failed step captures a decodable JPEG on the original STF grant",
+      "result": {
+        "deviceId": "ba776ebe-bae6-4668-abfa-01f6ec94b78f",
+        "at": "2026-12-03T01:13:41.578Z",
+        "sha256": "6c4b6a251f91f80cd49784e66686cebc856221a2ecba728d1540f2780a06d994",
+        "width": 960,
+        "height": 540,
+        "bytes": 29438
+      }
+    },
+    {
+      "name": "gestures and app launch",
+      "result": true
+    },
+    {
+      "name": "external release stops input and B continues",
+      "result": true
+    },
+    {
+      "name": "real command with a dropped acknowledgement",
+      "result": {
+        "homeVerifiedOnAndroid": true,
+        "displayedOutcome": "unknown"
+      }
+    }
+  ],
+  "errors": [],
+  "closedStreamHandles": 0
+}

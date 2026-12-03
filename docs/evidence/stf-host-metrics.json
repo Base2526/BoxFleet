@@ -1,0 +1,44 @@
+{
+  "at": "2026-12-02T17:19:35.776154+00:00",
+  "source": "docker stats --no-stream, Linux containers on a single Mac; sample during two-device soak",
+  "registry": 2,
+  "commandReady": 2,
+  "liveScreens": 2,
+  "containers": [
+    {
+      "Name": "boxstf-tmcvi8-app",
+      "CPUPerc": "4.91%",
+      "MemUsage": "997.6MiB / 11.42GiB",
+      "NetIO": "32.4MB / 31MB",
+      "BlockIO": "0B / 147kB"
+    },
+    {
+      "Name": "boxstf-tmcvi8-provider-b2",
+      "CPUPerc": "0.00%",
+      "MemUsage": "117.2MiB / 11.42GiB",
+      "NetIO": "13MB / 16.9MB",
+      "BlockIO": "0B / 0B"
+    },
+    {
+      "Name": "boxstf-tmcvi8-adb",
+      "CPUPerc": "0.02%",
+      "MemUsage": "12.88MiB / 11.42GiB",
+      "NetIO": "32.4MB / 31MB",
+      "BlockIO": "0B / 4.1kB"
+    },
+    {
+      "Name": "boxstf-tmcvi8-adb-b",
+      "CPUPerc": "0.01%",
+      "MemUsage": "12.62MiB / 11.42GiB",
+      "NetIO": "13MB / 16.9MB",
+      "BlockIO": "0B / 4.1kB"
+    },
+    {
+      "Name": "boxstf-tmcvi8-db",
+      "CPUPerc": "0.76%",
+      "MemUsage": "295.8MiB / 11.42GiB",
+      "NetIO": "4.41MB / 15MB",
+      "BlockIO": "147kB / 12.3MB"
+    }
+  ]
+}

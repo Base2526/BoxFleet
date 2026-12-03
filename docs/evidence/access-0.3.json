@@ -1,0 +1,16 @@
+{
+  "at": "2026-12-02T17:22:10.773Z",
+  "packaged": true,
+  "agentTransport": "HTTPS",
+  "noSessionDenied": true,
+  "viewerDenied": [
+    "action",
+    "batch",
+    "runMacro",
+    "reserve",
+    "helperInstall",
+    "setSettings"
+  ],
+  "operatorRemoteHome": true,
+  "reservationBlockedOtherAdmin": true
+}

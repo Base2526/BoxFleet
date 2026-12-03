@@ -1,0 +1,543 @@
+const { execFile, spawn } = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
+function executable(name, extras = []) {
+  const suffix = process.platform === "win32" ? ".exe" : "";
+  const override = process.env[`${name.toUpperCase()}_PATH`];
+  const paths = [
+    override,
+    ...extras,
+    ...String(process.env.PATH || "")
+      .split(path.delimiter)
+      .map((dir) => path.join(dir, name + suffix)),
+  ];
+  return (
+    paths.find((candidate) => candidate && fs.existsSync(candidate)) || null
+  );
+}
+
+function adbPath() {
+  const sdk =
+    process.env.ANDROID_HOME ||
+    process.env.ANDROID_SDK_ROOT ||
+    path.join(os.homedir(), "Library", "Android", "sdk");
+  return executable("adb", [
+    path.join(
+      sdk,
+      "platform-tools",
+      process.platform === "win32" ? "adb.exe" : "adb",
+    ),
+  ]);
+}
+
+function scrcpyPath() {
+  return executable(
+    "scrcpy",
+    process.platform === "darwin"
+      ? ["/opt/homebrew/bin/scrcpy", "/usr/local/bin/scrcpy"]
+      : [],
+  );
+}
+
+function run(file, args, options = {}) {
+  return new Promise((resolve, reject) => {
+    execFile(
+      file,
+      args,
+      {
+        timeout: options.timeout || 15000,
+        maxBuffer: options.maxBuffer || 12 * 1024 * 1024,
+        encoding: options.binary ? "buffer" : "utf8",
+        windowsHide: true,
+      },
+      (error, stdout, stderr) => {
+        if (error)
+          reject(
+            Object.assign(
+              new Error(
+                error.killed
+                  ? "หมดเวลารอผลจากเครื่อง"
+                  : String(stderr || "คำสั่งภายนอกไม่สำเร็จ").trim(),
+              ),
+              { unknown: !!error.killed },
+            ),
+          );
+        else resolve(stdout);
+      },
+    );
+  });
+}
+
+function validateSerial(serial) {
+  if (
+    typeof serial !== "string" ||
+    !serial ||
+    serial.length > 180 ||
+    /[\r\n]/.test(serial)
+  )
+    throw new Error("Invalid device serial");
+  return serial;
+}
+
+function validatePoint(n) {
+  if (!Number.isInteger(n) || n < 0 || n > 20000)
+    throw new Error("Invalid screen coordinate");
+  return String(n);
+}
+
+class AdbProvider {
+  constructor() {
+    this.mirrors = new Map();
+    this.recordings = new Map();
+  }
+  get tools() {
+    return { adb: adbPath(), scrcpy: scrcpyPath() };
+  }
+  async list() {
+    const adb = adbPath();
+    if (!adb)
+      throw new Error(
+        "ADB not found. Install Android SDK Platform Tools or set ADB_PATH.",
+      );
+    const output = await run(adb, ["devices", "-l"], { timeout: 10000 });
+    return output
+      .split(/\r?\n/)
+      .slice(1)
+      .filter((line) => line.trim() && !line.startsWith("*"))
+      .map((line) => {
+        const [serial, state, ...parts] = line.trim().split(/\s+/);
+        const fields = Object.fromEntries(
+          parts
+            .filter((part) => part.includes(":"))
+            .map((part) => {
+              const index = part.indexOf(":");
+              return [part.slice(0, index), part.slice(index + 1)];
+            }),
+        );
+        return {
+          serial,
+          state,
+          model: (fields.model || "Android").replaceAll("_", " "),
+          product: fields.product || "",
+          transportId: fields.transport_id || null,
+          usbPath: fields.usb || null,
+        };
+      });
+  }
+  async detail(serial) {
+    validateSerial(serial);
+    const adb = adbPath();
+    const [version, battery, size, route, storage] = await Promise.allSettled([
+      run(adb, ["-s", serial, "shell", "getprop", "ro.build.version.release"], {
+        timeout: 4000,
+      }),
+      run(adb, ["-s", serial, "shell", "dumpsys", "battery"], {
+        timeout: 4000,
+      }),
+      run(adb, ["-s", serial, "shell", "wm", "size"], { timeout: 4000 }),
+      run(adb, ["-s", serial, "shell", "ip", "-4", "addr", "show", "wlan0"], {
+        timeout: 4000,
+      }),
+      run(adb, ["-s", serial, "shell", "df", "-k", "/data"], { timeout: 4000 }),
+    ]);
+    const batteryText = battery.status === "fulfilled" ? battery.value : "";
+    const sizeText = size.status === "fulfilled" ? size.value : "";
+    const routeText = route.status === "fulfilled" ? route.value : "";
+    const storageText = storage.status === "fulfilled" ? storage.value : "";
+    const storageLine = storageText.trim().split(/\r?\n/).at(-1) || "";
+    const storageColumns = storageLine.trim().split(/\s+/);
+    return {
+      android: version.status === "fulfilled" ? version.value.trim() : "",
+      battery: /level:\s*\d+/.test(batteryText)
+        ? Number(batteryText.match(/level:\s*(\d+)/)[1])
+        : null,
+      readAt: new Date().toISOString(),
+      resolution: sizeText.match(/(\d+x\d+)/)?.[1] || "",
+      ip: routeText.match(/inet\s+(\d+\.\d+\.\d+\.\d+)/)?.[1] || "",
+      storageFreeMb:
+        storageColumns.length >= 4 && /^\d+$/.test(storageColumns[3])
+          ? Math.round(Number(storageColumns[3]) / 1024)
+          : null,
+    };
+  }
+  async action(serial, action, transportId) {
+    validateSerial(serial);
+    if (!action || typeof action !== "object")
+      throw new Error("Invalid action");
+    const adb = adbPath();
+    if (!adb) throw new Error("ADB not found");
+    const prefix = transportId ? ["-t", String(transportId)] : ["-s", serial];
+    if (action.type === "element") {
+      const remote =
+        "/data/local/tmp/box-" + require("crypto").randomUUID() + ".xml";
+      try {
+        await run(adb, [...prefix, "shell", "uiautomator", "dump", remote]);
+        const xml = await run(adb, [...prefix, "exec-out", "cat", remote]);
+        const point = require("./targets.cjs").findTarget(xml, action.selector);
+        return run(adb, [
+          ...prefix,
+          "shell",
+          "input",
+          "tap",
+          String(point.x),
+          String(point.y),
+        ]);
+      } finally {
+        await run(adb, [...prefix, "shell", "rm", "-f", remote]).catch(
+          () => {},
+        );
+      }
+    }
+    if (action.normalized) {
+      const png = await run(adb, [...prefix, "exec-out", "screencap", "-p"], {
+        binary: true,
+      });
+      const width = png.readUInt32BE(16),
+        height = png.readUInt32BE(20);
+      action = { ...action };
+      for (const k of ["x", "x2", "y", "y2"])
+        if (k in action) {
+          if (!Number.isFinite(action[k]) || action[k] < 0 || action[k] > 1)
+            throw Error("พิกัดสัดส่วนผิดรูปแบบ");
+          action[k] = Math.round(
+            action[k] * ((k.startsWith("x") ? width : height) - 1),
+          );
+        }
+    }
+    let args;
+    switch (action.type) {
+      case "home":
+        args = ["shell", "input", "keyevent", "3"];
+        break;
+      case "back":
+        args = ["shell", "input", "keyevent", "4"];
+        break;
+      case "recent":
+        args = ["shell", "input", "keyevent", "187"];
+        break;
+      case "power":
+        args = ["shell", "input", "keyevent", "26"];
+        break;
+      case "volume-up":
+        args = ["shell", "input", "keyevent", "24"];
+        break;
+      case "volume-down":
+        args = ["shell", "input", "keyevent", "25"];
+        break;
+      case "tap":
+        args = [
+          "shell",
+          "input",
+          "tap",
+          validatePoint(action.x),
+          validatePoint(action.y),
+        ];
+        break;
+      case "long-press":
+        args = [
+          "shell",
+          "input",
+          "swipe",
+          validatePoint(action.x),
+          validatePoint(action.y),
+          validatePoint(action.x),
+          validatePoint(action.y),
+          String(Math.min(Math.max(Number(action.duration) || 800, 250), 5000)),
+        ];
+        break;
+      case "swipe":
+        args = [
+          "shell",
+          "input",
+          "swipe",
+          validatePoint(action.x),
+          validatePoint(action.y),
+          validatePoint(action.x2),
+          validatePoint(action.y2),
+          String(Math.min(Math.max(Number(action.duration) || 350, 100), 5000)),
+        ];
+        break;
+      case "text": {
+        const value = String(action.text || "");
+        if (!value || value.length > 2000)
+          throw new Error("Text must contain 1–2000 characters");
+        if (!/^[A-Za-z0-9 ._@-]+$/.test(value) || action.paste) {
+          const encoded = Buffer.from(value, "utf8").toString("base64");
+          const result = await run(adb, [
+            ...prefix,
+            "shell",
+            "am",
+            "instrument",
+            "-w",
+            "-e",
+            "payload",
+            encoded,
+            "th.boxphone.input/.Writer",
+          ]);
+          if (result.includes("boxResult=unknown"))
+            throw Object.assign(Error("ส่งแล้ว แต่ยืนยันข้อความในช่องกรอกไม่ได้"), {
+              unknown: true,
+            });
+          if (!result.includes("boxResult=verified"))
+            throw Error("ตรวจ Box Phone Input และเลือกช่องที่อนุญาตให้แก้ข้อความ");
+          return "ตรวจข้อความในช่องกรอกแล้ว";
+        }
+        args = ["shell", "input", "text", value.replaceAll(" ", "%s")];
+        break;
+      }
+      case "helper-status":
+        return (
+          await run(adb, [
+            ...prefix,
+            "shell",
+            "pm",
+            "list",
+            "packages",
+            "th.boxphone.input",
+          ])
+        ).includes("package:th.boxphone.input")
+          ? "ติดตั้งแล้ว"
+          : "ยังไม่ได้ติดตั้ง";
+      case "helper-remove":
+        args = ["uninstall", "th.boxphone.input"];
+        break;
+      case "launch": {
+        if (!/^[a-zA-Z0-9_.]+$/.test(action.package || ""))
+          throw new Error("Invalid package name");
+        args = ["shell", "monkey", "-p", action.package, "1"];
+        break;
+      }
+      case "install": {
+        const file = String(action.file || "");
+        if (
+          !path.isAbsolute(file) ||
+          !fs.existsSync(file) ||
+          path.extname(file).toLowerCase() !== ".apk"
+        )
+          throw new Error("Choose an existing APK file");
+        args = ["install", "-r", file];
+        break;
+      }
+      case "push": {
+        const file = String(action.file || "");
+        if (
+          !path.isAbsolute(file) ||
+          !fs.existsSync(file) ||
+          !fs.statSync(file).isFile()
+        )
+          throw new Error("Choose an existing file");
+        args = ["push", file, `/sdcard/Download/${path.basename(file)}`];
+        break;
+      }
+      default:
+        throw new Error(`Unsupported action: ${action.type}`);
+    }
+    return String(
+      await run(adb, [...prefix, ...args], {
+        timeout: Math.min(
+          120000,
+          Math.max(
+            1000,
+            Number(action.timeoutMs) ||
+              (["install", "push"].includes(action.type) ? 120000 : 15000),
+          ),
+        ),
+      }),
+    ).trim();
+  }
+  async screenshot(serial, transport) {
+    validateSerial(serial);
+    const adb = adbPath();
+    if (!adb) throw new Error("ADB not found");
+    const png = await run(
+      adb,
+      [
+        ...(transport ? ["-t", String(transport)] : ["-s", serial]),
+        "exec-out",
+        "screencap",
+        "-p",
+      ],
+      {
+        binary: true,
+        timeout: 12000,
+      },
+    );
+    if (
+      !Buffer.isBuffer(png) ||
+      png.length < 8 ||
+      png.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a"
+    )
+      throw new Error("Invalid screenshot from device");
+    return `data:image/png;base64,${png.toString("base64")}`;
+  }
+  async openMirror(serial) {
+    validateSerial(serial);
+    const scrcpy = scrcpyPath();
+    if (!scrcpy)
+      throw new Error("scrcpy not found. Install it or set SCRCPY_PATH.");
+    if (this.mirrors.has(serial)) return { alreadyOpen: true };
+    const child = spawn(
+      scrcpy,
+      [
+        "--serial",
+        serial,
+        "--window-title",
+        `Box Phone · ${serial}`,
+        "--no-audio",
+      ],
+      { stdio: "ignore", windowsHide: true },
+    );
+    this.mirrors.set(serial, child);
+    child.once("error", () => this.mirrors.delete(serial));
+    child.once("exit", () => this.mirrors.delete(serial));
+    return { alreadyOpen: false };
+  }
+  stopMirror(serial) {
+    const child = this.mirrors.get(serial);
+    if (child) child.kill();
+    this.mirrors.delete(serial);
+    return { stopped: Boolean(child) };
+  }
+  async startRecording(serial, file) {
+    validateSerial(serial);
+    if (this.recordings.has(serial))
+      throw new Error("Recording is already active for this device");
+    if (!path.isAbsolute(file) || path.extname(file).toLowerCase() !== ".mp4")
+      throw new Error("Choose an MP4 output file");
+    const scrcpy = scrcpyPath();
+    if (!scrcpy)
+      throw new Error("scrcpy not found. Install it or set SCRCPY_PATH.");
+    const child = spawn(
+      scrcpy,
+      [
+        "--serial",
+        serial,
+        "--no-audio",
+        "--no-playback",
+        "--no-window",
+        `--record=${file}`,
+      ],
+      { stdio: "ignore", windowsHide: true },
+    );
+    this.recordings.set(serial, { child, file });
+    child.once("error", () => this.recordings.delete(serial));
+    child.once("exit", () => this.recordings.delete(serial));
+    await new Promise((resolve, reject) => {
+      const cleanup = () => {
+        child.off("error", onError);
+        child.off("exit", onExit);
+        clearTimeout(timer);
+      };
+      const onError = (error) => {
+        cleanup();
+        reject(error);
+      };
+      const onExit = (code) => {
+        cleanup();
+        reject(new Error(`scrcpy recording exited immediately (${code})`));
+      };
+      const timer = setTimeout(() => {
+        cleanup();
+        resolve();
+      }, 500);
+      child.once("error", onError);
+      child.once("exit", onExit);
+    });
+    return { recording: true, file };
+  }
+  async stopRecording(serial) {
+    const recording = this.recordings.get(serial);
+    if (!recording) throw new Error("No active recording for this device");
+    recording.child.kill(process.platform === "win32" ? "SIGTERM" : "SIGINT");
+    await new Promise((resolve) => {
+      const timeout = setTimeout(resolve, 5000);
+      recording.child.once("exit", () => {
+        clearTimeout(timeout);
+        resolve();
+      });
+    });
+    this.recordings.delete(serial);
+    return {
+      recording: false,
+      file: recording.file,
+      exists: fs.existsSync(recording.file),
+    };
+  }
+  close() {
+    for (const serial of this.mirrors.keys()) this.stopMirror(serial);
+    for (const recording of this.recordings.values()) recording.child.kill();
+    this.recordings.clear();
+  }
+}
+
+class SimProvider {
+  constructor(count = 12) {
+    this.count = Math.max(0, Math.min(count, 200));
+  }
+  get tools() {
+    return { adb: "simulator", scrcpy: "simulator" };
+  }
+  async list() {
+    const fault = process.env.BOX_PHONE_SIM_FAULTS;
+    return Array.from({ length: this.count }, (_, i) => ({
+      serial: `SIM-${String(i + 1).padStart(3, "0")}`,
+      state:
+        process.env.BOX_PHONE_ALL_READY !== "1" &&
+        i === (fault === "1" || fault === "offline" ? 0 : 7)
+          ? fault === "offline"
+            ? "offline"
+            : "unauthorized"
+          : "device",
+      platform: "Android",
+      model: i % 2 ? "Pixel 8" : "Galaxy S23",
+      product: "simulated",
+      transportId: String(i + 1),
+      usbPath: `sim-port-${i + 1}`,
+    }));
+  }
+  async detail(serial) {
+    return {
+      android: "14",
+      battery: 50 + ((Number(serial.slice(-3)) * 7) % 50),
+      resolution: "1080x2400",
+      ip: `192.0.2.${(Number(serial.slice(-3)) % 254) + 1}`,
+      storageFreeMb: 24000,
+    };
+  }
+  async action(serial, action) {
+    if (!/^SIM-\d{3}$/.test(serial))
+      throw new Error("Unknown simulated device");
+    if (!action?.type) throw new Error("Invalid action");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return "Simulated success";
+  }
+  async screenshot(serial, frame = 0) {
+    const safe = String(serial).replace(/[^A-Z0-9-]/g, "");
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="360" height="800" viewBox="0 0 360 800"><rect width="360" height="800" fill="#e8eef7"/><rect x="0" y="0" width="360" height="44" fill="#213b63"/><text x="20" y="28" fill="white" font-family="sans-serif" font-size="16">${safe} ${frame ? Number(frame) : ""}</text><circle cx="180" cy="300" r="52" fill="#4084eb"/><text x="180" y="315" text-anchor="middle" fill="white" font-family="sans-serif" font-size="42">▣</text><text x="180" y="390" text-anchor="middle" fill="#213b63" font-family="sans-serif" font-size="22">Android Simulator</text><rect x="34" y="470" width="292" height="34" rx="8" fill="#c4d5ed"/><rect x="34" y="520" width="238" height="34" rx="8" fill="#c4d5ed"/><rect x="34" y="570" width="269" height="34" rx="8" fill="#c4d5ed"/></svg>`;
+    return `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
+  }
+  async openMirror() {
+    return { simulator: true };
+  }
+  stopMirror() {
+    return { stopped: true };
+  }
+  async startRecording() {
+    throw new Error("Video recording is unavailable in simulator mode");
+  }
+  async stopRecording() {
+    throw new Error("Video recording is unavailable in simulator mode");
+  }
+  close() {}
+}
+
+module.exports = {
+  AdbProvider,
+  SimProvider,
+  adbPath,
+  scrcpyPath,
+  validateSerial,
+  validatePoint,
+};

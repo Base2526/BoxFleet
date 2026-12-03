@@ -1,0 +1,27 @@
+{
+  "at": "2026-12-02T17:21:40.530Z",
+  "registry": 2,
+  "commandReady": 2,
+  "liveScreens": 0,
+  "providerStop": {
+    "oldQueueRejected": true,
+    "otherProviderHome": true,
+    "uuidPreserved": true,
+    "newRuntime": true
+  },
+  "networkLoss": {
+    "offline": true,
+    "noFallback": true,
+    "conditionalCleanup": true
+  },
+  "revokedToken": {
+    "inputDenied": true,
+    "reauthenticated": true
+  },
+  "electronCrash": {
+    "packaged": true,
+    "job": "interrupted",
+    "target": "unknown",
+    "originalReservationReleased": true
+  }
+}

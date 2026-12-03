@@ -1,0 +1,238 @@
+import { useEffect, useState, useRef } from "react";
+import type { Settings } from "./types";
+export function Live({
+  deviceId,
+  connectionId,
+  boxSession,
+  onWheel,
+  settings,
+  rotation,
+  startGesture,
+  endGesture,
+  count,
+}: {
+  deviceId: string;
+  connectionId?: string;
+  boxSession?: string;
+  onWheel?: (e: React.WheelEvent<HTMLImageElement>) => void;
+  settings: Settings;
+  rotation: number;
+  count: React.Dispatch<React.SetStateAction<number>>;
+  startGesture?: (e: React.PointerEvent<HTMLImageElement>) => void;
+  endGesture?: (e: React.PointerEvent<HTMLImageElement>) => void;
+}) {
+  const [image, setImage] = useState(""),
+    [issue, setIssue] = useState(""),
+    [last, setLast] = useState(0);
+  const [received, setReceived] = useState(0),
+    [sequenceNumber, setSequenceNumber] = useState(0);
+  const firstArrival = useRef(0),
+    openedAt = useRef(0);
+  const canvas = useRef<HTMLCanvasElement>(null),
+    recorder = useRef<MediaRecorder | null>(null),
+    closedView = useRef(false);
+  const [recording, setRecording] = useState(false),
+    [note, setNote] = useState(""),
+    [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    closedView.current = false;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => {
+      closedView.current = true;
+      clearInterval(timer);
+      recorder.current?.stop();
+    };
+  }, []);
+  async function record() {
+    if (recorder.current) {
+      recorder.current.stop();
+      return;
+    }
+    if (!canvas.current) return;
+    try {
+      const id = await window.boxPhone.videoFile({ op: "open", deviceId });
+      if (!id) return;
+      if (closedView.current) {
+        await window.boxPhone.videoFile({ op: "finish", id });
+        return;
+      }
+      const stream = canvas.current.captureStream(settings.fps || 10);
+      const rec = new MediaRecorder(stream, {
+        mimeType: "video/webm;codecs=vp8",
+      });
+      recorder.current = rec;
+      let writes = Promise.resolve();
+      rec.ondataavailable = (e) => {
+        if (e.data.size)
+          writes = writes
+            .then(async () => {
+              await window.boxPhone.videoFile({
+                op: "append",
+                id,
+                bytes: new Uint8Array(await e.data.arrayBuffer()),
+              });
+            })
+            .catch((err) => {
+              setNote(String(err));
+              if (rec.state !== "inactive") rec.stop();
+            });
+      };
+      rec.onstop = async () => {
+        recorder.current = null;
+        stream.getTracks().forEach((t) => t.stop());
+        await writes;
+        try {
+          await window.boxPhone.videoFile({ op: "finish", id });
+          setNote("บันทึกวิดีโอแล้ว");
+        } catch (e) {
+          setNote(String(e));
+        }
+        setRecording(false);
+      };
+      rec.start(1000);
+      setRecording(true);
+    } catch (e) {
+      setNote(String(e));
+    }
+  }
+  const fresh = !!image && now - received <= 4000;
+  useEffect(() => {
+    if (!fresh) return;
+    count((n) => n + 1);
+    return () => count((n) => n - 1);
+  }, [fresh, count]);
+  useEffect(() => {
+    setImage("");
+    setIssue("");
+    setLast(0);
+    firstArrival.current = 0;
+    openedAt.current = Date.now();
+
+    let closed = false,
+      handle = "",
+      timer: ReturnType<typeof setTimeout>,
+      sequence = 0;
+    async function poll() {
+      try {
+        const frame = await window.boxPhone.media({
+          op: "read",
+          handle,
+          after: sequence,
+        });
+        if (closed) return;
+        setIssue(frame.networkDelayed ? "กำลังรอการเชื่อมต่อ Agent เดิม" : "");
+        if (frame.image && frame.sequence > sequence) {
+          firstArrival.current ||= Date.now();
+          setReceived(Date.now());
+          setImage(frame.image);
+          setLast(frame.time);
+          sequence = frame.sequence;
+          setSequenceNumber(sequence);
+        }
+        timer = setTimeout(poll, 1000 / (settings.fps || 10));
+      } catch (e) {
+        if (!closed) {
+          setImage("");
+          setIssue(String(e));
+        }
+      }
+    }
+    async function open() {
+      try {
+        const session = await window.boxPhone.media({
+          op: "open",
+          deviceId,
+          connectionId,
+          boxSession,
+          profile: {
+            fps: settings.fps,
+            width: settings.width,
+            mbps: settings.mbps,
+          },
+        });
+        handle = session.handle;
+        if (closed) {
+          await window.boxPhone.media({ op: "stop", handle });
+          return;
+        }
+        await poll();
+      } catch (e) {
+        if (!closed) {
+          setImage("");
+          setIssue(String(e));
+        }
+      }
+    }
+    open();
+    return () => {
+      closed = true;
+
+      clearTimeout(timer);
+      if (handle) window.boxPhone.media({ op: "stop", handle }).catch(() => {});
+    };
+  }, [
+    deviceId,
+    connectionId,
+    boxSession,
+    settings.fps,
+    settings.width,
+    settings.mbps,
+  ]);
+  return (
+    <div>
+      <canvas hidden ref={canvas} />
+      {image && (
+        <img
+          src={image}
+          data-device={deviceId}
+          data-connection={connectionId || ""}
+          data-session={boxSession || ""}
+          data-fresh={fresh}
+          data-frame-time={last}
+          data-first-ms={firstArrival.current - openedAt.current}
+          data-sequence={sequenceNumber}
+          onWheel={(e) => {
+            if (Date.now() - received <= 4000) onWheel?.(e);
+          }}
+          draggable={false}
+          style={{
+            transform: "rotate(" + rotation + "deg)",
+            touchAction: "none",
+          }}
+          onPointerDown={(e) => {
+            if (Date.now() - received <= 4000) startGesture?.(e);
+          }}
+          onPointerUp={(e) => {
+            if (Date.now() - received <= 4000) endGesture?.(e);
+          }}
+          alt="จอสด"
+          onLoad={(e) => {
+            const c = canvas.current,
+              img = e.currentTarget;
+            if (c) {
+              if (
+                c.width !== img.naturalWidth ||
+                c.height !== img.naturalHeight
+              ) {
+                c.width = img.naturalWidth;
+                c.height = img.naturalHeight;
+              }
+              c.getContext("2d")?.drawImage(img, 0, 0);
+            }
+          }}
+        />
+      )}
+      <button className="button" disabled={!image} onClick={record}>
+        {recording ? "หยุดบันทึก WebM" : "อัดจอสด WebM"}
+      </button>
+      <span>{note}</span>
+      <p role="status">
+        {issue ||
+          (last
+            ? (!fresh ? "ไม่มีเฟรมใหม่เกิน 4 วินาที · " : "") +
+              new Date(last).toLocaleTimeString("th")
+            : "กำลังรอเฟรมแรก")}
+      </p>
+    </div>
+  );
+}

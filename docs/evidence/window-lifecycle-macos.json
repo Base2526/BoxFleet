@@ -1,0 +1,32 @@
+{
+  "at": "2026-12-03T00:28:54.508635+00:00",
+  "hostOS": "macOS 26.1",
+  "architecture": "arm64",
+  "test": "scripts/window-lifecycle.cjs",
+  "temporaryProfiles": true,
+  "previousInstall": {
+    "version": "0.1.0",
+    "cycles": 0,
+    "simulatedDevices": 2,
+    "errors": [
+      "Object has been destroyed",
+      "A JavaScript error occurred in the main process Uncaught Exception:",
+      "Object has been destroyed",
+      "A JavaScript error occurred in the main process Uncaught Exception:"
+    ]
+  },
+  "readOnlyDmg": {
+    "version": "0.3.0",
+    "cycles": 3,
+    "simulatedDevices": 2,
+    "errors": []
+  },
+  "installed": {
+    "version": "0.3.0",
+    "cycles": 3,
+    "simulatedDevices": 2,
+    "errors": []
+  },
+  "normalFinderLaunch": "Thai dashboard visible from /Applications using the existing profile",
+  "registryAndJobIdsRetained": true
+}

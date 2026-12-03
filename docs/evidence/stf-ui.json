@@ -1,0 +1,61 @@
+{
+  "at": "2026-12-02T17:21:23.927Z",
+  "packaged": true,
+  "registry": 2,
+  "commandReady": 2,
+  "liveScreens": 2,
+  "firstFrameMs": 844,
+  "processes": [
+    {
+      "type": "Browser",
+      "cpuPercent": 0,
+      "workingSetKiB": 167008
+    },
+    {
+      "type": "GPU",
+      "cpuPercent": 0,
+      "workingSetKiB": 109776
+    },
+    {
+      "type": "Utility",
+      "cpuPercent": 0,
+      "workingSetKiB": 45952
+    },
+    {
+      "type": "Tab",
+      "cpuPercent": 0,
+      "workingSetKiB": 144912
+    }
+  ],
+  "screenshotBytes": 38869,
+  "queueAndCommandMs": [
+    {
+      "host": "box-lab-linux",
+      "queue": 2.6779159999987314,
+      "execution": 164
+    },
+    {
+      "host": "box-lab-b",
+      "queue": 3.155124999999316,
+      "execution": 55
+    }
+  ],
+  "provider": "box-lab-linux",
+  "device": "Android Emulator API 37",
+  "homeVerifiedInAndroid": true,
+  "ownershipReleased": true,
+  "twoProviderBatch": [
+    {
+      "id": "a41e5d3f-b2d1-43c6-9778-57ab4afb594f",
+      "host": "box-lab-linux",
+      "state": "succeeded",
+      "correlationId": "cf34db65-c469-453c-bab2-2e86c95a45d7"
+    },
+    {
+      "id": "0812023b-57b9-4c6e-a6a7-41d95a00d452",
+      "host": "box-lab-b",
+      "state": "succeeded",
+      "correlationId": "b793ed13-9cca-461b-b5c8-3135d5e0f3fa"
+    }
+  ]
+}

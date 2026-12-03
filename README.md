@@ -1,12 +1,14 @@
-# Box Phone Desktop 0.3.0
+# Box Phone Desktop 0.3.1
 
-แอป React, TypeScript และ Electron ภาษาไทยสำหรับจัดทะเบียนและควบคุมโทรศัพท์ที่ต่อกับคอมหลายโฮสต์ จอรวมแสดงสามตัวเลขแยกกัน ได้แก่ เครื่องในทะเบียน เครื่องที่มีคำสั่งอย่างน้อยหนึ่งชนิดพร้อมใช้ และจอสดที่เริ่มรับเฟรมแล้ว การอนุญาตแต่ละคำสั่งขึ้นกับเครื่องปลายทาง
+แอป React, TypeScript และ Electron ภาษาไทยสำหรับจัดทะเบียนและควบคุมโทรศัพท์ที่ต่อกับคอมหลายโฮสต์ จอรวมแสดงสามตัวเลขแยกกัน ได้แก่ เครื่องในทะเบียน เครื่องที่มีคำสั่งอย่างน้อยหนึ่งชนิดพร้อมใช้ และจอสดที่ได้รับเฟรมใหม่ภายใน 4 วินาที การอนุญาตแต่ละคำสั่งขึ้นกับเครื่องปลายทาง
 
 รุ่นนี้เชื่อม **DeviceFarmer STF 3.10.0** จากหน้าโฮสต์ จอ React เดียวกันแสดงเครื่อง STF พร้อมชื่อ provider และเจ้าของ เครื่อง ADB โดยตรง เครื่องผ่าน Box Phone Agent และ iPhone บน Mac เปิดภาพ จอง ส่งคำสั่ง และดูผลรายเครื่องได้ตามสิทธิ์ [คู่มือเชื่อม STF](docs/stf.md) · [วิธีตั้งแล็บสอง provider](docs/stf-lab.md)
 
+หน้า **งานและผลลัพธ์** แสดงผล Macro รายเครื่องและรายขั้น พร้อมประวัติการส่งแต่ละครั้ง การทำต่อหลังผิดพลาดจะข้ามขั้นที่อุปกรณ์ยืนยันแล้ว วิธีตรวจกรณี “ไม่ทราบผล” และเริ่มใหม่ทั้งชุดอยู่ใน [คู่มือผู้ดูแล](docs/operations.md) ผลตรวจของรุ่นนี้อยู่ใน [รายการตรวจรับ](docs/acceptance.md)
+
 ## เปิดแอป
 
-บน Mac Apple Silicon เปิด `release/0.3.0/Box Phone Desktop-0.3.0-arm64.dmg` ลากแอปไป Applications แล้วเปิด แพ็กเกจลงนามแบบ ad hoc ไม่มี Developer ID และการ notarize หากนโยบายขององค์กรจำกัดแอปที่เปิดได้ ให้ผู้ดูแลลงนามรุ่นสำหรับแจกจ่าย หรือเปิดจากซอร์สด้านล่าง
+บน Mac Apple Silicon เปิด `release/0.3.1/Box Phone Desktop-0.3.1-arm64.dmg` ลากแอปไป Applications แล้วเปิด แพ็กเกจลงนามแบบ ad hoc ไม่มี Developer ID และการ notarize หากนโยบายขององค์กรจำกัดแอปที่เปิดได้ ให้ผู้ดูแลลงนามรุ่นสำหรับแจกจ่าย หรือเปิดจากซอร์สด้านล่าง
 
 ใช้ Node.js 22.18 ขึ้นไปและ npm สำหรับพัฒนา บนโฮสต์ Android ต้องมี Android SDK Platform Tools สำหรับจอสดเส้นทาง ADB ต้องมี FFmpeg บนโฮสต์ที่เสียบโทรศัพท์ ส่วนภาพ Android ผ่าน STF ใช้ WebSocket ของ STF รองรับตัวแปร `ADB_PATH`, `FFMPEG_PATH` และ `SCRCPY_PATH` สำหรับเครื่องมือที่ติดตั้งเอง scrcpy เป็นตัวเลือกสำหรับหน้าต่างแยกและการอัด MP4 บนโฮสต์เครื่องนี้
 
@@ -39,9 +41,9 @@ npm run typecheck
 npm run lint
 npm test
 npm run build
-CSC_IDENTITY_AUTO_DISCOVERY=false npm run package:mac -- --config.mac.identity=- --config.mac.hardenedRuntime=false --config.directories.output=release/0.3.0
-npm run acceptance -- "release/0.3.0/mac-arm64/Box Phone Desktop.app/Contents/MacOS/Box Phone Desktop"
-node scripts/roles-check.cjs "release/0.3.0/mac-arm64/Box Phone Desktop.app/Contents/MacOS/Box Phone Desktop"
+CSC_IDENTITY_AUTO_DISCOVERY=false npm run package:mac -- --config.mac.identity=- --config.mac.hardenedRuntime=false --config.directories.output=release/0.3.1
+npm run acceptance -- "release/0.3.1/mac-arm64/Box Phone Desktop.app/Contents/MacOS/Box Phone Desktop"
+node scripts/roles-check.cjs "release/0.3.1/mac-arm64/Box Phone Desktop.app/Contents/MacOS/Box Phone Desktop"
 ```
 
 ชุดตรวจรับเปิด Electron จริง สร้างและล้างไดเรกทอรีชั่วคราว รัน Agent เป็นอีกโปรเซส และเขียนผลไปที่ [ผลโหลดและการเปิดแพ็กเกจ](docs/evidence/load-0.3.json) ตัวอย่างงานสองโฮสต์นี้ใช้ loopback บนคอมเครื่องเดียว ผลจาก [Android Emulator, iOS Simulator และ iPhone](docs/device-results.json) มาจากการทดสอบอุปกรณ์คนละชุด ดู [สถาปัตยกรรม](docs/architecture.md) และ [จุดรับช่วงงาน](docs/checkpoint.md) สำหรับการพัฒนาต่อ

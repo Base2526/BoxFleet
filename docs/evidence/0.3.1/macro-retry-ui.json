@@ -1,0 +1,91 @@
+{
+  "at": "2026-12-03T01:12:58.979Z",
+  "packaged": true,
+  "provider": "HTTP fixture using two Box simulator identities",
+  "registry": 2,
+  "commandReady": 2,
+  "liveScreens": 0,
+  "confirmedStep": 2,
+  "calls": [
+    [
+      "SIM-001",
+      "text"
+    ],
+    [
+      "SIM-002",
+      "text"
+    ],
+    [
+      "SIM-002",
+      "home"
+    ],
+    [
+      "SIM-001",
+      "home"
+    ],
+    [
+      "SIM-001",
+      "home"
+    ]
+  ],
+  "jobs": [
+    {
+      "state": "completed",
+      "targets": [
+        {
+          "id": "39365465-fb29-4e34-ab5b-66ce347c4397",
+          "state": "succeeded",
+          "steps": [
+            {
+              "type": "text",
+              "state": "succeeded",
+              "attempts": 1
+            },
+            {
+              "type": "home",
+              "state": "succeeded",
+              "attempts": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "state": "completed-with-errors",
+      "targets": [
+        {
+          "id": "39365465-fb29-4e34-ab5b-66ce347c4397",
+          "state": "failed",
+          "steps": [
+            {
+              "type": "text",
+              "state": "succeeded",
+              "attempts": 1
+            },
+            {
+              "type": "home",
+              "state": "failed",
+              "attempts": 1
+            }
+          ]
+        },
+        {
+          "id": "768c248d-58df-468e-a618-beda26cab14c",
+          "state": "succeeded",
+          "steps": [
+            {
+              "type": "text",
+              "state": "succeeded",
+              "attempts": 1
+            },
+            {
+              "type": "home",
+              "state": "succeeded",
+              "attempts": 1
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

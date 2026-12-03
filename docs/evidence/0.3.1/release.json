@@ -1,0 +1,26 @@
+{
+  "verifiedAt": "2026-12-03T01:13:03.006Z",
+  "version": "0.3.1",
+  "os": "26.1",
+  "arch": "arm64",
+  "node": "v26.5.0",
+  "electron": "45.6.0",
+  "signature": "ad hoc",
+  "codesignDeepStrict": true,
+  "readOnlyVolume": true,
+  "notarized": false,
+  "comparedAsarFiles": 26,
+  "helperApkMatched": true,
+  "dmgBytes": 123294701,
+  "dmgSha256": "4b3d68e43bf90b2bbf0f8351a6818d7cbded04c006c9ce811cc0fab48fe7d697",
+  "commands": [
+    "npm run typecheck",
+    "npm run lint",
+    "npm test",
+    "npm run package:mac",
+    "hdiutil verify",
+    "codesign --verify --deep --strict"
+  ],
+  "unitTests": 56,
+  "oldArtifactsShaVerified": true
+}

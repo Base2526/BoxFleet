@@ -1,0 +1,35 @@
+{
+  "at": "2026-12-03T01:03:17.183Z",
+  "results": [
+    {
+      "version": "0.1.0",
+      "registry": 1,
+      "commandReady": 1,
+      "liveScreens": 0,
+      "layoutSupported": false,
+      "oldProfileSha256": "eadb426e037055f05db2ddd77581a2448e9b43690dc440fdc12ac23abceb530c",
+      "historyAndLabelsRestored": true,
+      "rollbackBytesVerified": true
+    },
+    {
+      "version": "0.2.0",
+      "registry": 1,
+      "commandReady": 1,
+      "liveScreens": 0,
+      "layoutSupported": true,
+      "oldProfileSha256": "7f40ae42d214eb9ce4a40feae2bcc996ce0deeb5681bf76a9f0d0104ebbb0b53",
+      "historyAndLabelsRestored": true,
+      "rollbackBytesVerified": true
+    },
+    {
+      "version": "0.3.0",
+      "registry": 1,
+      "commandReady": 1,
+      "liveScreens": 0,
+      "layoutSupported": true,
+      "oldProfileSha256": "b1c854d4e3292d85bc78b52ad8a6968348c29fd14eb67920adf28c656d9b88c0",
+      "historyAndLabelsRestored": true,
+      "rollbackBytesVerified": true
+    }
+  ]
+}

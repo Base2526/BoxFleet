@@ -1,0 +1,31 @@
+{
+  "at": "2026-12-03T01:14:50.571Z",
+  "signal": "SIGKILL",
+  "provider": "Box simulator",
+  "registry": 4,
+  "commandReady": 4,
+  "liveScreens": 0,
+  "recovered": [
+    {
+      "state": "cancelled",
+      "sent": false
+    },
+    {
+      "state": "cancelled",
+      "sent": false
+    },
+    {
+      "state": "unknown",
+      "sent": true
+    },
+    {
+      "state": "succeeded",
+      "sent": true
+    }
+  ],
+  "providerCallsBeforeAndAfter": [
+    "D",
+    "C"
+  ],
+  "replayed": 0
+}

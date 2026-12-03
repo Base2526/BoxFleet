@@ -1,0 +1,43 @@
+# โครงสร้าง Box Phone Desktop 0.3.1
+
+Coordinator ตรึง UUID, เส้นทาง, รุ่นการเชื่อมต่อ, รุ่นการจอง และคำสั่งที่ขยายตามเป้าหมายก่อนเริ่มคิว ใน `backend/journal.cjs` งานที่ลองต่อเชื่อมกับงานแม่และคัดลอกผลรายขั้น การบันทึกลิงก์งานและรายการเป้าหมายในการเขียนครั้งเดียวป้องกันการคลิกซ้อน
+
+ก่อนส่ง input แต่ละ provider เรียกจุดบันทึกสถานะ sending หลังตรวจ session และ target ที่จะใช้จริง เมื่อได้รับผลยืนยันจึงบันทึกผลและเวลาจบ หาก process หยุดระหว่างบันทึก sending กับส่งจริง การเปิดครั้งต่อไปแสดง “ไม่ทราบผล” การส่งไฟล์ผ่านสำเนาชั่วคราวที่ตรวจ digest ซ้ำก่อน dispatch แต่ละเป้าหมาย ไฟล์ชั่วคราวใช้สิทธิ์เฉพาะเจ้าของและล้างหลังใช้ รวมถึงเก็บกวาดโฟลเดอร์ของ process เก่าที่สิ้นสุดแล้ว
+
+React ขอ preview หนึ่งครั้งต่อการเลือก Backend ใช้ทะเบียนหนึ่ง snapshot ต่อคำขอและตรวจสิทธิ์ใหม่เมื่อถึงคิว ภาพสดผูกกับ UUID, connection และ session ค่า sequence ของแต่ละจอกำหนดความสดในการรับภาพ การอ่านเฟรม Agent ที่เครือข่ายสะดุดทำซ้ำด้วย handle เดิม สิทธิ์และ transport ยังคงต้องผ่านการตรวจ
+
+## เส้นทาง provider จากรุ่น 0.3.0
+
+```mermaid
+flowchart LR
+  UI[React ภาษาไทย] --> IPC[Electron IPC]
+  IPC --> C[Coordinator และคิวรายเครื่อง]
+  REST[Box Phone Operator HTTPS] --> C
+  C --> D[ADB ในเครื่อง]
+  C --> A[Apple บน Mac]
+  C --> BA[Box Phone Agent]
+  C --> S[STF adapter ใน backend]
+  S -->|Bearer REST บัญชี ทะเบียน จอง คืน| API[STF API]
+  S -->|session cookie และ Socket.IO input| WS[STF WebSocket]
+  S -->|JPEG ผ่าน display.url| P[Linux Android providers]
+  API --> P
+  WS --> P
+  S -->|multipart ไฟล์ที่เลือก| STORE[STF Storage]
+  STORE --> P
+```
+
+เส้นทาง STF อยู่ใน backend/stf.cjs ชื่อโฮสต์ของระบบ STF และชื่อ Linux provider เป็นคนละค่า สิทธิ์ของ Box Phone ใช้ AsyncLocalStorage และการล็อกเครื่องในคิว ก่อนส่งจะตรวจทั้ง UUID, runtime channel และการจองที่ STF ยืนยัน Token และ cookie อยู่ใน backend ระหว่างเปิดแอป หน้าต่างลงชื่อเข้าใช้มี session แยกและล้าง storage หลังยืนยัน การเปิด React จอเดิมใช้งานต่อได้ทั้ง ADB, Agent และ Apple [คู่มือ STF และ interface](stf.md)
+
+## เส้นทางที่สืบต่อจากรุ่น 0.2.0
+
+React ส่งคำขอที่ระบุชื่อผ่าน preload ของ Electron เข้าสู่ Coordinator ใน backend/core.cjs การเปิดผ่าน REST ใช้ HTTPS ใน backend/operator.cjs ทั้งสองทางเรียก Coordinator และสิทธิ์ชุดเดียวกัน หน้าต่างหลักเปิด context isolation, sandbox และปิด Node integration
+
+Coordinator แปลง UUID ในทะเบียนเป็นโฮสต์ serial และตัวระบุการเชื่อมต่อแต่ละครั้ง DeviceAgent ตรวจซ้ำตอนออกจากคิวและเลือก ADB transport ที่ตรวจพบ การเปลี่ยน serial ที่ USB path เดิมต้องยืนยัน Android และ Apple อยู่หลัง FleetProvider ซึ่งประกาศความสามารถรายอุปกรณ์ ชุดทดสอบสังเคราะห์ใช้ SimProvider แทนทั้งโฮสต์
+
+คำสั่งเคลื่อนผ่านคิวรวม คิวต่อโฮสต์ และการล็อกอุปกรณ์ทีละคำสั่ง การจองและสิทธิ์ตรวจเมื่อคิวพร้อมส่ง ค่าที่ขาดการตอบรับมีสถานะ unknown งานและ audit มี correlation ID และเวลา Agent รับชุดคำสั่งจำกัดผ่านโปรโตคอล 2 ไฟล์ถูกส่งเป็นเนื้อหาพร้อมแฮช ตรวจ SHA-256 บนโฮสต์ก่อนใช้ แล้วล้าง staging
+
+Android ส่ง H.264 จาก screenrecord ผ่าน FFmpeg บนโฮสต์ ส่ง JPEG ล่าสุดให้ renderer พร้อมลำดับและเวลา จอรวมแบ่งหน้า จอสดมีเพดานต่อ Agent และหมดอายุเมื่อหยุดอ่าน Renderer เขียน WebM บน Coordinator ผ่าน IPC เป็นชิ้น อุปกรณ์ iOS ใช้ xcdevice หรือ simctl และ adapter สำหรับ Appium session ที่ผูก UDID
+
+JsonStore เขียนไฟล์ชั่วคราวและ rename บน filesystem เดียวกัน เก็บผลล่าสุดและ snapshot ของ Macro บันทึกรอบ scheduler ก่อนส่ง คิวที่เคยรันแล้วแอปปิดจะถูกทำเครื่องหมาย interrupted เพื่อให้ผู้ใช้ตรวจผล เมื่อพื้นที่จัดเก็บหรือไฟล์หลักเสีย ให้ใช้สำเนาที่ตรวจสอบแล้ว
+
+โหลดจำลองใช้สองโปรเซสโฮสต์บน Mac เครื่องเดียว ตัวเลข 10–200 ในชุดนี้ระบุจำนวนรายการทะเบียน แต่ละรอบรายงานจำนวนรับคำสั่งและจำนวนจอสดแยกกัน รายละเอียดการวัดอยู่ใน load-results.json

@@ -1,0 +1,58 @@
+{
+  "at": "2026-12-02T15:00:23.445Z",
+  "hardware": [
+    {
+      "platform": "iOS",
+      "model": "iPhone SE (3rd generation)",
+      "version": "27.2.1 (24B156)",
+      "state": "device",
+      "capabilities": [
+        "detail"
+      ]
+    }
+  ],
+  "host": "Apple M4",
+  "iOSSimulator": {
+    "version": "26.1",
+    "screenshot": true,
+    "launchSettings": true
+  },
+  "androidEmulator": {
+    "api": "37",
+    "unicodeReadback": "ทดสอบ กำลังพิมพ์ 123 😊",
+    "restrictedFieldRejected": true,
+    "via": "Agent loopback separate process"
+  },
+  "mixedRegistry": 3,
+  "commandReady": 2,
+  "simultaneousLiveScreens": 1,
+  "liveSource": "Android Emulator via remote Agent",
+  "streamProfile": {
+    "width": 360,
+    "fps": 5,
+    "mbps": 2
+  },
+  "longestObservedFrameGapMs": 2467,
+  "secondsAtLastFreshFrame": 195.178,
+  "os": "Darwin Kernel Version 25.1.0: Wed Oct  1 21:01:42 PDT 2025; root:xnu-12377.40.103.505.3~2/RELEASE_ARM64_T8132",
+  "hostRamGiB": 16,
+  "cpuCores": 10,
+  "ffmpeg": "ffmpeg version 9.0.2 Copyright (c) 2000-2026 the FFmpeg developers",
+  "network": "loopback",
+  "usbHubPowerWatts": null,
+  "jpegFrames": 346,
+  "seconds": 195.18,
+  "webm": {
+    "codec": "vp8",
+    "width": 540,
+    "height": 960,
+    "bytes": 81225
+  },
+  "remoteFileReadback": true,
+  "remoteHelperInstall": true,
+  "polls": 156,
+  "pollsWithNoNewFrameAfterWarmup": 1,
+  "localAndroidLiveVerified": true,
+  "physicalAndroidCount": 0,
+  "physicalLiveScreens": 0
+}

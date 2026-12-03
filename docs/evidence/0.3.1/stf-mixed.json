@@ -1,0 +1,58 @@
+{
+  "at": "2026-12-03T01:14:10.063Z",
+  "packaged": true,
+  "registry": 5,
+  "commandReady": 1,
+  "liveScreens": 0,
+  "ios": {
+    "model": "iPhone SE (3rd generation)",
+    "version": "27.2.1 (24B156)",
+    "capabilities": [
+      "detail"
+    ]
+  },
+  "sources": [
+    "ADB ในเครื่องนี้",
+    "Apple บน Mac",
+    "DeviceFarmer STF"
+  ],
+  "mixedTargets": [
+    {
+      "source": "Apple บน Mac",
+      "home": false
+    },
+    {
+      "source": "ADB ในเครื่องนี้",
+      "home": false
+    },
+    {
+      "source": "DeviceFarmer STF",
+      "home": false
+    }
+  ],
+  "directAliasPaused": true,
+  "groupSize": 3,
+  "iosDetailsOpened": true,
+  "macro": {
+    "dryRunLeftOwnershipUnchanged": true,
+    "version": 1,
+    "iosHomeAvailable": false,
+    "registry": 5,
+    "commandReady": 2,
+    "liveScreens": 0,
+    "targets": [
+      {
+        "id": "5906bc52-062b-43db-a70e-68efc077dc25",
+        "source": "DeviceFarmer STF",
+        "correlationId": "d41e7c3b-4827-471e-8199-a4119e639568",
+        "state": "succeeded"
+      },
+      {
+        "id": "832a6dcb-c1d7-4b1e-99d2-2992dc571c60",
+        "source": "ADB ในเครื่องนี้",
+        "correlationId": "8b07a645-f193-4ec7-b6a2-cfbe94de6ec0",
+        "state": "succeeded"
+      }
+    ]
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "at": "2026-12-03T01:16:48.042Z",
+  "provider": "STF 3.10.0 on Android Emulator",
+  "registry": 2,
+  "commandReady": 1,
+  "liveScreensAtEnd": 0,
+  "elapsedMs": 6480,
+  "observedSequenceChanges": 1,
+  "lastSequence": 1,
+  "firstFrameTime": 1796260601724,
+  "lastFrameTime": 1796260601724,
+  "screenPixelsUnchanged": true,
+  "endpointPngSha256": "f4e233be6b99834a666ec2e520a660118f691db3786da5b9cbcfa1c186ebac66"
+}

@@ -1,0 +1,106 @@
+{
+  "version": "0.2.0",
+  "file": "Box Phone Desktop-0.2.0-arm64.dmg",
+  "bytes": 123698040,
+  "sha256": "d961c4d6f1fa702e269886ed19e84624ebdb72a35f6c06e5c0ffe8635aaf8b58",
+  "architecture": "arm64",
+  "platform": "26.1",
+  "electron": "45.6.0",
+  "openedFromReadOnlyDmg": true,
+  "imageVerification": "verified   CRC32 $844ABB3C",
+  "signing": "linker ad-hoc Mach-O; no Developer ID, Team ID or notarization",
+  "typecheck": "passed",
+  "lint": "passed",
+  "build": "passed",
+  "tests": {
+    "passed": 34,
+    "names": [
+      "transport replacement cancels queued input for A, B still works",
+      "wireless uses pairing port and sends code only through stdin",
+      "real-device Appium actions require matching session and supported capability",
+      "provider locates unique UI element and rejects ambiguous selectors",
+      "preview expands actual branch and device variables without issuing input",
+      "invalid import or ENOSPC preserves previous file and memory",
+      "remote file bytes checked before use and temporary copy removed",
+      "backend leases and permissions apply to actions from independent actors",
+      "remote lost response classified unknown and excluded from retry failed",
+      "diagnostics drops file content, token, pairing code, clipboard and command payload",
+      "Appium session sends input only to the bound UDID, uses screen points and active element",
+      "synthetic screens stay inside the simulator, enforce per-host limit and release slots",
+      "loopback agent rejects bad token and serves remote devices, actions and images",
+      "stopping and restarting an Agent preserves registry and permits local commands during outage",
+      "all four corners and centre target source pixels through rotations and letterbox",
+      "registers 200 simulated devices with stable unique identifiers",
+      "internal IDs persist across restart and are independent of ADB serial text",
+      "duplicate serial is visible as error and cannot receive actions",
+      "records device disconnect and preserves its registry entry",
+      "runs a bounded batch over 200 simulated targets and reports each result",
+      "batch isolates a rejected device and completes remaining targets",
+      "retryFailed sends only failed targets after device recovers",
+      "commands to one device are serialized",
+      "macro limits concurrency and cancellation marks unstarted targets",
+      "unfinished jobs are recovered as interrupted",
+      "overdue schedule runs once, skips overlapping jobs and disables changed versions",
+      "imported legacy profile retains UUID, can record new commands and restores previous bytes",
+      "changed serial at same port is quarantined until reconciled by administrator",
+      "concurrent jobs share the configured global and per-host budgets",
+      "profiles, order, notes and per-device values survive backup and replay",
+      "agent offline and incompatible snapshots block input, recovery retains identity",
+      "disk full after delivery reports unknown, and before delivery blocks input",
+      "importing a live backup without an identity table recovers immediately and permits another import",
+      "HTTPS operator API refuses viewer input, expires tokens and enforces reservations"
+    ]
+  },
+  "hostMetrics": {
+    "cpu": "Apple M4",
+    "at": "2026-12-02T14:58:13.109Z",
+    "cpuPercent": 79,
+    "cpuSource": "os.cpus times",
+    "memoryMb": 169,
+    "memorySource": "process.memoryUsage.rss (MiB)",
+    "hostFreeMiB": 187,
+    "gpu": 21,
+    "usb": 1,
+    "network": {
+      "en3": {
+        "rx": 0,
+        "tx": 0
+      },
+      "en4": {
+        "rx": 0,
+        "tx": 0
+      },
+      "en1": {
+        "rx": 0,
+        "tx": 0
+      },
+      "en2": {
+        "rx": 0,
+        "tx": 0
+      },
+      "en0": {
+        "rx": 3331895059,
+        "tx": 92148788
+      },
+      "en7": {
+        "rx": 30006,
+        "tx": 79408
+      },
+      "en6": {
+        "rx": 119086,
+        "tx": 152577
+      }
+    },
+    "uptimeSeconds": 1,
+    "gpuUnit": "%",
+    "gpuSource": "ioreg AGXAccelerator PerformanceStatistics",
+    "usbUnit": "devices",
+    "usbSource": "ioreg IOUSBHostDevice",
+    "usbThroughput": null,
+    "networkUnit": "bytes",
+    "networkSource": "netstat -ibn",
+    "resourceAt": "2026-12-02T14:58:12.122Z"
+  },
+  "matchedPackagedRuntimeFiles": 23,
+  "matchedPackagedHelperSha256": "25b5d10ea84f8ef58748898ca098acb34193d260535cd331b034d8207f7194d0"
+}

@@ -1,0 +1,15 @@
+{
+  "mode": "simulator",
+  "measuredAt": "2026-12-02T13:31:23.935Z",
+  "platform": "darwin",
+  "arch": "arm64",
+  "node": "v26.5.0",
+  "cpuModel": "Apple M4",
+  "deviceCount": 200,
+  "successfulTargets": 199,
+  "failedTargets": 1,
+  "discoveryMs": 3.7,
+  "batchMs": 557.7,
+  "rssMb": 58.9,
+  "note": "No physical USB, ADB, screenshot stream, or network load was measured."
+}
