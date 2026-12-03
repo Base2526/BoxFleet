@@ -219,6 +219,19 @@ class AppleProvider {
     const d = this.get(serial, "detail");
     return { systemVersion: d.systemVersion, readAt: new Date().toISOString() };
   }
+  async verifiedSession(device) {
+    const session = this.sessions[device.udid];
+    if (!session) throw Error("ไม่พบ XCUITest session ของเครื่องนี้");
+    const metadata = await this.request(session, "");
+    if ((metadata?.udid || metadata?.["appium:udid"]) !== device.udid)
+      throw Error("XCUITest session ไม่ตรงกับ UDID ของเครื่อง");
+    if (device.platform === "iOS") {
+      const rect = await this.request(session, "/window/rect");
+      if (!(rect?.width > 0 && rect?.height > 0))
+        throw Error("XCUITest session ยังไม่ยืนยันหน้าจอเครื่อง");
+    }
+    return session;
+  }
   async screenshot(serial) {
     const d = this.get(serial, "screenshot");
     if (d.platform === "iOS Simulator") {
@@ -229,9 +242,10 @@ class AppleProvider {
       );
       return "data:image/png;base64," + stdout.toString("base64");
     }
+    const session = await this.verifiedSession(d);
     return (
       "data:image/png;base64," +
-      (await this.request(this.sessions[d.udid], "/screenshot"))
+      (await this.request(session, "/screenshot"))
     );
   }
   async action(serial, action) {
@@ -249,7 +263,7 @@ class AppleProvider {
       );
       return "เปิดแอปแล้ว";
     }
-    const session = this.sessions[d.udid];
+    const session = await this.verifiedSession(d);
     const mobile = (cmd, args) =>
       this.request(session, "/execute/sync", "POST", {
         script: "mobile: " + cmd,

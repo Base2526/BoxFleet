@@ -14,6 +14,7 @@ import { Live } from "./Live";
 import { Preferences, type PreferenceSection } from "./Preferences";
 import { HostsPage } from "./HostsPage";
 import { parseDeviceData } from "./device-data";
+import { shouldStopMacroRecording } from "./macro-shortcut";
 
 const brandIcon = new URL("../assets/boxfleet-icon.svg", import.meta.url).href;
 
@@ -204,6 +205,19 @@ function App() {
   const [recordMacro, setRecordMacro] = useState(false);
   const lastRecordedAt = useRef(0);
   const lastRecordedDevice = useRef("");
+  useEffect(() => {
+    const stopRecording = (event: KeyboardEvent) => {
+      const modalOpen = !!document.querySelector('dialog[open], [aria-modal="true"]:not(.focus-modal)');
+      if (!shouldStopMacroRecording(event, recordMacro, modalOpen)) return;
+      event.preventDefault();
+      setRecordMacro(false);
+      lastRecordedAt.current = 0;
+      lastRecordedDevice.current = "";
+      setNotice("หยุดบันทึกคำสั่งลง Macro แล้ว");
+    };
+    window.addEventListener("keydown", stopRecording);
+    return () => window.removeEventListener("keydown", stopRecording);
+  }, [recordMacro]);
   const macroVariables = (ids: string[]) =>
     Object.fromEntries(ids.filter((id) => Object.hasOwn(deviceData, id)).map((id) => [id, deviceData[id]]));
   const can = (d: Device | undefined | null, cap: string) =>
@@ -238,6 +252,7 @@ function App() {
     const unlock = window.boxFleet.onLocked(() => {
       setSnapshot(null);
       setDirectFailures({});
+      setRecordingIds([]);
       setLocked(true);
       setFocusId(null);
     });
@@ -731,17 +746,20 @@ function App() {
       if (recordingIds.includes(device.id)) {
         const result = (await window.boxFleet.stopRecording(device.id)) as {
           exists: boolean;
+          unknown?: boolean;
         };
         setRecordingIds((previous) =>
           previous.filter((id) => id !== device.id),
         );
         setNotice(
-          result.exists
+          result.unknown
+            ? "ไม่ทราบผลการบันทึก ตรวจไฟล์ก่อนใช้งาน"
+            : result.exists
             ? "บันทึกวิดีโอแล้ว"
             : "หยุดบันทึกแล้ว แต่ยังไม่พบไฟล์วิดีโอ",
         );
       } else {
-        const result = await window.boxFleet.startRecording(device.id);
+        const result = await window.boxFleet.startRecording(device.id, device.connectionId);
         if (result !== false) {
           setRecordingIds((previous) => [...previous, device.id]);
           setNotice("เริ่มบันทึกวิดีโอแล้ว");
@@ -2684,6 +2702,9 @@ function App() {
                     XCUITest session ของ iPhone เครื่องนี้
                   </p>
                 )}
+                {focused.platform?.startsWith("iOS") && (
+                  <p className="muted">iOS รุ่นนี้มีภาพนิ่งตาม session ที่พร้อม แต่ยังไม่มีจอสด การอัดวิดีโอ การติดตั้ง IPA หรือส่งไฟล์ผ่าน UI</p>
+                )}
                 <div className="button-row">
                   <select aria-label="FPS จอสดเครื่องนี้" value={focusFps} onChange={(event) => setFocusFps(Number(event.target.value))}>
                     {[5, 10, 20, ...(focused.capabilities?.includes("fps-60") ? [60] : [])].map((fps) =>
@@ -2704,6 +2725,7 @@ function App() {
                       focused.platform?.startsWith("iOS") ||
                       focused.state !== "device"
                     }
+                    title={focused.platform?.startsWith("iOS") ? "ยังไม่มี iOS live media pipeline; ภาพนิ่งไม่ใช่จอสด" : "เปิดภาพสดจาก provider ที่รองรับ"}
                     onClick={() =>
                       setLiveId(liveId === focusId ? "" : focused.id)
                     }
@@ -3003,6 +3025,7 @@ function App() {
                     !snapshot?.tools.scrcpy ||
                     snapshot?.simulator
                   }
+                  title={focused.platform?.startsWith("iOS") ? "ยังไม่มีการอัดวิดีโอ iOS" : "MP4 ต้องใช้ scrcpy บนโฮสต์ Android local; ตรวจไฟล์หลังหยุด"}
                   onClick={() => toggleRecording(focused)}
                 >
                   {recordingIds.includes(focused.id)
@@ -3024,6 +3047,16 @@ function App() {
                 >
                   เปิดจอควบคุมสด ↗
                 </button>
+                <button
+                  className="button full"
+                  disabled={!can(focused, "tap") || !canStream(focused) || !["win32", "darwin"].includes(window.boxFleet.hostPlatform)}
+                  title={["win32", "darwin"].includes(window.boxFleet.hostPlatform)
+                    ? "เปิดหน้าต่างควบคุมที่ลอยเหนือหน้าต่างอื่น"
+                    : "โหมดลอยทับรองรับ Windows และ macOS; บน Linux ใช้หน้าต่างแยกปกติ"}
+                  onClick={() => perform(() => window.boxFleet.openDetached(focused.id, true), "เปิดหน้าต่างควบคุมลอยทับแล้ว")}
+                >
+                  เปิดจอควบคุมลอยทับ ↗
+                </button>
                 <div className="button-row">
                   {(["clipboard-copy", "clipboard-paste", "notifications-open", "notifications-close"] as const).map((type) => (
                     <button key={type} className="button" disabled={!can(focused, type)}
@@ -3031,6 +3064,12 @@ function App() {
                       onClick={() => oneAction({ type })}>{actionLabel[type]}</button>
                   ))}
                 </div>
+                <button className="button full" disabled={!can(focused, "text")}
+                  title={can(focused, "text") ? "อ่าน clipboard คอมเมื่อกด แล้วส่งไปช่องที่โฟกัสบนเครื่องนี้; ไม่เก็บข้อความในประวัติ" : "Provider หรือ session ไม่รองรับการส่งข้อความ"}
+                  onClick={() => perform(() => window.boxFleet.pasteDesktopClipboard({ deviceId: focused.id,
+                    connectionId: focused.connectionId, boxSession: focused.boxSession }),
+                  "ส่งข้อความจาก clipboard คอมแล้ว ตรวจผลในช่องปลายทาง")}
+                >วางข้อความจาก clipboard คอม</button>
                 <button
                   className="button full"
                   onClick={() =>
@@ -3076,7 +3115,7 @@ function App() {
                         lastRecordedDevice.current = "";
                       }}
                     />{" "}
-                    บันทึกคำสั่งลง Macro
+                    บันทึกคำสั่งลง Macro (กด F2 เพื่อจบ)
                   </label>
                   <div className="button-row">
                     {["helper-status", "helper-install", "helper-remove"].map(
@@ -3189,6 +3228,7 @@ function App() {
                     <button
                       className="button"
                       disabled={!can(focused, "install")}
+                      title={focused.platform?.startsWith("iOS") ? "ยังไม่มีการตรวจ signing/UDID และติดตั้ง IPA ในเส้นทางนี้" : "Provider หรือสิทธิ์ต้องรองรับ APK"}
                       onClick={() => fileAction("install", false)}
                     >
                       ติดตั้ง APK
@@ -3196,6 +3236,7 @@ function App() {
                     <button
                       className="button"
                       disabled={!can(focused, "push")}
+                      title={focused.platform?.startsWith("iOS") ? "ยังไม่มีเส้นทางส่งไฟล์ iOS ที่ยืนยันผลปลายทาง" : "Provider หรือสิทธิ์ต้องรองรับการส่งไฟล์"}
                       onClick={() => fileAction("push", false)}
                     >
                       ส่งไฟล์

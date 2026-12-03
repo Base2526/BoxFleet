@@ -53,11 +53,14 @@ export function Live({
       return;
     }
     if (!canvas.current) return;
+    let openedId: string | null = null;
     try {
-      const id = await window.boxFleet.videoFile({ op: "open", deviceId });
+      const id = await window.boxFleet.videoFile({ op: "open", deviceId, connectionId, boxSession });
       if (!id) return;
+      openedId = id;
       if (closedView.current) {
-        await window.boxFleet.videoFile({ op: "finish", id });
+        await window.boxFleet.videoFile({ op: "cancel", id });
+        openedId = null;
         return;
       }
       const stream = canvas.current.captureStream(settings.fps || 10);
@@ -66,6 +69,7 @@ export function Live({
       });
       recorder.current = rec;
       let writes = Promise.resolve();
+      let failed = false;
       rec.ondataavailable = (e) => {
         if (e.data.size)
           writes = writes
@@ -77,25 +81,36 @@ export function Live({
               });
             })
             .catch((err) => {
+              failed = true;
               setNote(String(err));
               if (rec.state !== "inactive") rec.stop();
             });
+      };
+      rec.onerror = () => {
+        failed = true;
+        if (rec.state !== "inactive") rec.stop();
       };
       rec.onstop = async () => {
         recorder.current = null;
         stream.getTracks().forEach((t) => t.stop());
         await writes;
         try {
+          if (failed || closedView.current) {
+            await window.boxFleet.videoFile({ op: "cancel", id });
+            if (failed) setNote("บันทึกวิดีโอไม่ครบ");
+            return;
+          }
           await window.boxFleet.videoFile({ op: "finish", id });
           setNote("บันทึกวิดีโอแล้ว");
         } catch (e) {
           setNote(String(e));
-        }
-        setRecording(false);
+        } finally { setRecording(false); }
       };
       rec.start(1000);
+      openedId = null;
       setRecording(true);
     } catch (e) {
+      if (openedId) await window.boxFleet.videoFile({ op: "cancel", id: openedId }).catch(() => {});
       setNote(String(e));
     }
   }
@@ -243,7 +258,7 @@ export function Live({
           frameImage
         ))}
       {image && !fresh && <strong className="stale-frame" role="status">เฟรมค้าง · หยุดแตะจนกว่าจะมีภาพใหม่</strong>}
-      <button className="button" disabled={!image} onClick={record}>
+      <button className="button" disabled={!recording && !fresh} onClick={record}>
         {recording ? "หยุดบันทึก WebM" : "อัดจอสด WebM"}
       </button>
       <span>{note}</span>

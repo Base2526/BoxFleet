@@ -1,5 +1,21 @@
 # ตรวจรับ BoxFleet 0.3.6
 
+## รอบปรับฟีเจอร์ปัจจุบัน: Windows/Electron simulator และ loopback
+
+รอบนี้ใช้โปรไฟล์ Electron ชั่วคราว, `BOXFLEET_SIMULATOR` และ BoxFleet Agent แยกโปรเซสบน loopback เท่านั้น ไม่ได้สั่งโทรศัพท์ บอร์ด Agent/STF ในเครือข่ายจริง หรือรันขั้นภาคสนาม ผลนี้ไม่แทนหลักฐานฮาร์ดแวร์ [รายการตรวจรับภาคสนามที่ยังเปิด](field-acceptance.md)
+
+| จุดตรวจ | หลักฐานที่รันในรอบนี้ | ขอบเขต |
+| --- | --- | --- |
+| F2, หน้าต่างลอยทับ, clipboard คอม | `tests/desktop-features.test.cjs` ตรวจ shortcut, สิทธิ์/connection และไม่มีข้อความในฐานข้อมูล; `node scripts/diagnostic-ui-check.cjs` คลิก UI จริงและตรวจ `isAlwaysOnTop()` | Electron Windows simulator; clipboard เป็น fixture ใน main process ไม่อ่าน clipboard ผู้ใช้; ไม่ยืนยันการวางในแอป Android จริง |
+| WebM/MP4 | `tests/recordings.test.cjs` ตรวจ connection/session/actor, ไฟล์ว่าง/header, การทิ้ง partial และการคืนทรัพยากร; `node scripts/diagnostic-ui-check.cjs` อัด WebM ผ่าน Electron simulator UI และตรวจ header ของไฟล์ | fixture filesystem, provider จำลอง และ UI simulator; ยังไม่ตรวจ decoder, scrcpy, พื้นที่เต็มหรือ app shutdown บนอุปกรณ์จริง |
+| iPhone session | `tests/apple-presence.test.cjs` ตรวจ UDID ซ้ำก่อนภาพนิ่งและคำสั่งหลัง discovery | mock Appium; ไม่มี signed WDA หรือ iPhone ที่ได้รับอนุญาตในรอบนี้ |
+| USB throughput | `tests/desktop-features.test.cjs` ตรวจว่า null แสดง **ไม่มีข้อมูลที่ยืนยันได้** และแหล่งที่มา | ไม่ได้วัดอัตรารับส่ง USB จริง |
+| Log วินิจฉัยผ่าน Electron UI | `node scripts/diagnostic-ui-check.cjs` เลือก 24 ชั่วโมง/7 วัน/14 วัน ส่งออก schema version 1, ตรวจฟิลด์/การคัด clipboard และ Agent loopback ที่ดับก่อนส่งออก | ยังไม่ตรวจ Agent รุ่นเก่า, สิทธิ์ admin/viewer ผ่าน UI, ดิสก์ช้า หรือระบบปฏิบัติการอื่น |
+| Android/Agent/STF, ไฟล์รายช่อง, APK, 60 fps, scheduler, backup/import/restore และ wireless | ชุด Node เดิมตรวจด้วย simulator/fixture/loopback ตามแถวถัดไป; รอบนี้ไม่ได้ส่งคำสั่งไปอุปกรณ์จริง | ผล simulator ไม่ยืนยัน Gallery, 60 fps, hub, STF HTTPS/WSS/SSO หรือโทรศัพท์จริง |
+| แพ็กเกจ Windows และโปรไฟล์ทดสอบ | `npm run package:win` สร้าง NSIS 0.3.6 และ `BOX_QA_FLOW_ONLY=1 npm run acceptance -- release/win-unpacked/BoxFleet.exe` ผ่าน UI simulator/profiling รุ่นเดิมในโปรไฟล์ชั่วคราว | ตัวติดตั้งไม่ลงนาม ไม่ได้เรียก NSIS เพื่อติดตั้งทับข้อมูลผู้ใช้จริง; ผลนี้ยืนยันเฉพาะ executable ที่แตกแพ็กแล้ว |
+
+รอบนี้ `npm run typecheck`, `npm run lint`, `npm run build` และ `npm run package:win` ผ่าน `npm test` แบบ PATH เริ่มต้นไม่ผ่านเพราะไม่พบ ADB และ OpenSSL; เมื่อกำหนด `ADB_PATH` เป็น Android SDK ที่ติดตั้งในเครื่องและเพิ่ม OpenSSL จาก Git for Windows ใน PATH เฉพาะคำสั่งแล้ว ชุดเต็มผ่าน **120/120** การทดสอบเหล่านี้ใช้ simulator/fixture/loopback ไม่มีคำสั่งไปโทรศัพท์จริง
+
 ## เกณฑ์ตรวจ log วินิจฉัยในซอร์สปัจจุบัน
 
 ระบบ log อยู่ใน `backend/diagnostic-log.cjs`, `backend/core.cjs`, `backend/agent-server.cjs`, `backend/operator.cjs` และ `electron/main.cjs` การทดสอบ Node ในตารางตรวจพฤติกรรมซอฟต์แวร์ด้วยไฟล์ชั่วคราว, simulator และ Agent บน loopback; ยังไม่ยืนยันการทำงานบน Agent/STF หรือโทรศัพท์จริงในเครือข่ายภาคสนาม `scripts/acceptance.cjs` ที่มีอยู่ตรวจ UI โฮสต์/ตั้งค่าและงานจำลอง แต่ยังไม่ได้ตรวจการส่งออก log ด้วย UI แบบครบเส้นทาง

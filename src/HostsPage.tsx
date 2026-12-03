@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Snapshot } from "./types";
 import { hostStatus, localAdbIssue } from "./host-status";
 import { Wireless } from "./Wireless";
+import { usbThroughputStatus } from "./usb-throughput";
 
 type Props = {
   snapshot: Snapshot | null;
@@ -111,8 +112,12 @@ export function HostsPage({ snapshot, perform }: Props) {
       <details className="host-extra"><summary>ข้อมูลระบบสำหรับตรวจปัญหา</summary>
         <div className="host-diagnostics">
           {Object.entries(snapshot?.tools.errors || {}).map(([name, message]) => <p key={name}>{name}: {message}</p>)}
-          {hosts.map((host) => <div key={host.id}><strong>{host.name}</strong><p>{host.error || host.state}</p><pre>{JSON.stringify(host.id === "local" ? snapshot?.metrics : host.metrics, null, 2)}</pre></div>)}
-          <p>CPU และ GPU เป็นเปอร์เซ็นต์ RAM เป็น MiB; ค่า null หมายถึงอ่านไม่ได้</p>
+          {hosts.map((host) => {
+            const metrics = host.id === "local" ? snapshot?.metrics : host.metrics;
+            return <div key={host.id}><strong>{host.name}</strong><p>{host.error || host.state}</p>
+              <p>{usbThroughputStatus(metrics)}</p><pre>{JSON.stringify(metrics, null, 2)}</pre></div>;
+          })}
+          <p>CPU และ GPU เป็นเปอร์เซ็นต์ RAM เป็น MiB; ค่า null หมายถึงอ่านไม่ได้ ไม่ใช้จำนวนอุปกรณ์ USB เป็นอัตรารับส่ง</p>
         </div>
       </details>
     </div>

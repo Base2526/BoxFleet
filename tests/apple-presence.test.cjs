@@ -102,6 +102,22 @@ test("a matching live Appium session can control iPhone, stale metadata or a dif
   assert.deepEqual(queries, [""]);
   assert(!commandReady(wrong));
 });
+test("iPhone screenshot rechecks Appium UDID after discovery before reading pixels", async () => {
+  const p = fixture({ sessions: { [id]: "fixture" } });
+  let owner = id;
+  let screenshots = 0;
+  p.request = async (_session, endpoint) => {
+    if (!endpoint) return { udid: owner };
+    if (endpoint === "/window/rect") return { width: 320, height: 480 };
+    if (endpoint === "/screenshot") { screenshots++; return "fixture-image"; }
+    throw Error("unexpected request");
+  };
+  await p.list();
+  owner = "different";
+  await assert.rejects(() => p.screenshot("ios:" + id), /UDID/);
+  assert.equal(screenshots, 0);
+  await assert.rejects(() => p.action("ios:" + id, { type: "home" }), /UDID/);
+});
 test("the green badge and command count both respect device capabilities and reservations", () => {
   for (const d of [
     { platform: "iOS", capabilities: ["detail"] },

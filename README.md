@@ -41,7 +41,7 @@ Remove-Item Env:BOXFLEET_SIMULATOR
 | --- | --- |
 | จอรวม | ค้นหาและกรองเครื่อง เลือกตามหมายเลขช่องหรือกลุ่ม ดูภาพย่อ/จอสด ปรับจำนวนจอสดและคุณภาพ ส่งงานเป็นชุดหรือไฟล์รายช่อง |
 | อุปกรณ์ | ค้นทะเบียนทั้งหมด จัดกลุ่ม ตั้งชื่อ แท็ก ตำแหน่ง และหมายเลขช่องที่ไม่ซ้ำ |
-| รายละเอียดเครื่อง | จอง/คืนเครื่อง ส่ง input เปิด/หยุด/ล้าง/ถอนแอป ดูรายการแอปและแอปหน้าจอ ส่งออก base/split APK ผ่าน Android local/Agent ควบคุม clipboard แบบคัดลอก/วาง เปิด/ปิดแผงแจ้งเตือน และเปิดหน้าต่างควบคุมแยกตาม capability |
+| รายละเอียดเครื่อง | จอง/คืนเครื่อง ส่ง input เปิด/หยุด/ล้าง/ถอนแอป ดูรายการแอปและแอปหน้าจอ ส่งออก base/split APK ผ่าน Android local/Agent ควบคุม clipboard แบบ Android keyevent หรือกดส่งข้อความจาก clipboard คอม เปิด/ปิดแผงแจ้งเตือน และเปิดหน้าต่างควบคุมแยกตาม capability |
 | งานและผลลัพธ์ | ดูผลรายเครื่องและรายขั้น พัก/ทำต่อ/ยกเลิก Macro และงานไฟล์รายช่อง ทำต่อจากขั้นที่พลาดโดยไม่ส่ง unknown ซ้ำเอง |
 | อัตโนมัติ | อัด Macro พร้อมช่วงเวลา วนซ้ำ รอสุ่ม ปรับความเร็ว นำเข้า CSV/TSV ราย `deviceId` ดู preview บันทึกสคริปต์จำกัด/คลังคำสั่ง และกำหนดรอบเวลา |
 | เหตุการณ์ | ตรวจประวัติการเชื่อมต่อ คำสั่งและ audit |
@@ -63,7 +63,9 @@ BoxFleet เก็บ log วินิจฉัยแบบ JSON Lines (schema v
 
 คำสั่งจัดการแอปและไฟล์ใช้ความสามารถของ Android provider ผู้ใช้ที่มีสิทธิ์ admin จึงล้างข้อมูล/ถอนติดตั้งหรือส่งออก APK ได้ ปุ่มของ provider ที่ทำไม่ได้จะปิดพร้อมคำอธิบาย [ตารางเทียบ PhoneFarm และข้อจำกัด](docs/phonefarm-parity.md) · [คู่มือผู้ดูแล](docs/operations.md)
 
-ขอบเขตที่ยังไม่มีในซอร์ส: สคริปต์ JavaScript/Android shell ทั่วไป, การอ่านหรือกำหนดเนื้อหา clipboard, การอ่านรายการ notification, การวาง clipboard ของคอมโดยตรง, F2 จบการอัด Macro และโหมดหน้าต่างลอยทับแอปอื่นหรือ dock ตัวอัดและสคริปต์ที่มีใช้ขั้นตอนแบบจำกัด; หน้าต่างควบคุมแยกเป็นหน้าต่าง Electron ธรรมดา
+กด **F2** เพื่อจบการอัด Macro เมื่อไม่ได้พิมพ์ในช่องข้อความหรือใช้ dialog รายละเอียดเครื่องมีปุ่ม **วางข้อความจาก clipboard คอม** ที่อ่านค่าตอนกดและส่งผ่าน Coordinator ไปช่องที่โฟกัส โดยไม่บันทึกเนื้อหาใน audit/journal/log; ต้องตรวจผลในแอปปลายทางเอง หน้าต่างควบคุมมีโหมด **ลอยทับ** บน Windows/macOS และหน้าต่างแยกเดิม; Linux ใช้หน้าต่างแยกเดิม ไม่มี dock
+
+ขอบเขตที่ยังไม่มีในซอร์ส: สคริปต์ JavaScript/Android shell ทั่วไป, การอ่านหรือกำหนดเนื้อหา clipboard ของ Android, การอ่านรายการ notification, จอสด/วิดีโอ iOS และการติดตั้ง IPA หรือส่งไฟล์ iOS ผ่าน UI ไม่รวม ADB private key มากับแอป ดู [สถานะฟีเจอร์และเงื่อนไขตรวจรับ](docs/remaining-work.md)
 
 จอสดแสดง FPS ที่ได้รับจริงและเฟรมค้าง ตัวเลือก 60 fps ในรายละเอียดเครื่องจะปรากฏหลังผู้ใช้กด **ตรวจ 60 fps** และเครื่อง Android local/Agent ส่งเฟรมต้นทางถึงเกณฑ์บน connection ปัจจุบันเท่านั้น การตรวจนี้ต้องทำบนเครื่องจริงเอง; ผล simulator ไม่ปลดล็อก 60 fps หน้าต่างควบคุมแยกส่ง input ผ่าน Coordinator เช่นเดียวกับหน้าหลัก
 
@@ -79,7 +81,7 @@ BoxFleet เก็บ log วินิจฉัยแบบ JSON Lines (schema v
 | `scripts/` | การตรวจรับ, benchmark และการทดสอบ UI/อุปกรณ์เฉพาะสภาพแวดล้อม |
 | `docs/` | สถาปัตยกรรม คู่มือ STF หลักฐานการตรวจ และงานที่ยังต้องทดสอบ |
 
-[สถาปัตยกรรม](docs/architecture.md) · [รายการตรวจรับ](docs/acceptance.md) · [ข้อจำกัดที่ยังเปิด](docs/remaining-work.md)
+[สถาปัตยกรรม](docs/architecture.md) · [รายการตรวจรับซอฟต์แวร์](docs/acceptance.md) · [รายการตรวจรับภาคสนามที่ยังเปิด](docs/field-acceptance.md) · [ข้อจำกัดที่ยังเปิด](docs/remaining-work.md)
 
 ## ตรวจสอบและแพ็กเกจ
 
@@ -90,9 +92,11 @@ npm test
 npm run build
 ```
 
+หลัง build สามารถรัน `node scripts/diagnostic-ui-check.cjs` เพื่อตรวจ F2, หน้าต่างลอยทับ, clipboard และการส่งออก log ผ่าน Electron ด้วย simulator และ Agent บน loopback ในโปรไฟล์ทดสอบแยก คำสั่งนี้ไม่ตรวจอุปกรณ์จริง
+
 `npm run acceptance` เป็นการตรวจ UI ด้วย Electron และ simulator ต้องเตรียมสภาพแวดล้อมตาม [รายการตรวจรับ](docs/acceptance.md) หากใช้ Electron executable แยก ให้รัน `npm run acceptance -- <path-to-electron-executable>` ตั้ง `BOX_QA_OUTPUT` เป็นพาธไฟล์ใหม่ทุกครั้งเพื่อไม่ทับหลักฐานเก่า การตรวจนี้ไม่สั่งโทรศัพท์จริง
 
-`npm run package:mac` สร้าง DMG บน macOS และ `npm run package:win` สร้าง NSIS installer ชื่อ `BoxFleet Setup 0.3.6.exe` บน Windows โดยใช้ผลจาก `npm run build`; เอาต์พุตอยู่ใน `release/` ตาม [package.json](package.json) ผลแพ็กเกจยังต้องตรวจบนเครื่องที่สร้างจริง
+`npm run package:mac` สร้าง DMG บน macOS และ `npm run package:win` สร้าง NSIS installer ชื่อ `BoxFleet Setup 0.3.6.exe` บน Windows โดยใช้ผลจาก `npm run build`; เอาต์พุตอยู่ใน `release/` ตาม [package.json](package.json) รอบนี้สร้างแพ็กเกจ Windows และเปิด `release/win-unpacked/BoxFleet.exe` ด้วยโปรไฟล์ simulator ชั่วคราวผ่าน UI flow แล้ว; ตัวติดตั้งยังไม่ลงนามและยังไม่ได้ติดตั้งทับข้อมูลผู้ใช้จริง
 
 ไอคอน BoxFleet เป็นตัว F สีขาวบนพื้นน้ำเงิน ต้นฉบับอยู่ที่ [assets/boxfleet-icon.svg](assets/boxfleet-icon.svg) และมีไฟล์ PNG/ICO สำหรับหน้าต่าง, taskbar และตัวติดตั้ง เมื่อแก้ SVG ให้รัน `npm run icons` เพื่อสร้าง PNG/ICO ใหม่ก่อนแพ็กเกจ
 

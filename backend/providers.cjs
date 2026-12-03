@@ -42,6 +42,19 @@ function scrcpyPath() {
   );
 }
 
+function inspectMp4File(file) {
+  try {
+    const stat = fs.statSync(file);
+    if (!stat.isFile() || stat.size < 16) return { exists: false, bytes: stat.size };
+    const fd = fs.openSync(file, "r");
+    try {
+      const header = Buffer.alloc(8);
+      fs.readSync(fd, header, 0, 8, 0);
+      return { exists: header.toString("ascii", 4, 8) === "ftyp", bytes: stat.size };
+    } finally { fs.closeSync(fd); }
+  } catch { return { exists: false, bytes: 0 }; }
+}
+
 function run(file, args, options = {}) {
   return new Promise((resolve, reject) => {
     execFile(
@@ -553,9 +566,10 @@ class AdbProvider {
       ],
       { stdio: "ignore", windowsHide: true },
     );
-    this.recordings.set(serial, { child, file });
-    child.once("error", () => this.recordings.delete(serial));
-    child.once("exit", () => this.recordings.delete(serial));
+    const recording = { child, file, exited: false, exitCode: null };
+    this.recordings.set(serial, recording);
+    child.once("error", () => { recording.exited = true; recording.exitCode = -1; });
+    child.once("exit", (code) => { recording.exited = true; recording.exitCode = code; });
     await new Promise((resolve, reject) => {
       const cleanup = () => {
         child.off("error", onError);
@@ -564,10 +578,12 @@ class AdbProvider {
       };
       const onError = (error) => {
         cleanup();
+        this.recordings.delete(serial);
         reject(error);
       };
       const onExit = (code) => {
         cleanup();
+        this.recordings.delete(serial);
         reject(new Error(`scrcpy recording exited immediately (${code})`));
       };
       const timer = setTimeout(() => {
@@ -577,24 +593,28 @@ class AdbProvider {
       child.once("error", onError);
       child.once("exit", onExit);
     });
-    return { recording: true, file };
+    return { recording: true };
   }
   async stopRecording(serial) {
     const recording = this.recordings.get(serial);
     if (!recording) throw new Error("No active recording for this device");
-    recording.child.kill(process.platform === "win32" ? "SIGTERM" : "SIGINT");
-    await new Promise((resolve) => {
-      const timeout = setTimeout(resolve, 5000);
-      recording.child.once("exit", () => {
-        clearTimeout(timeout);
-        resolve();
+    const endedBeforeStop = recording.exited;
+    let timedOut = false;
+    if (!endedBeforeStop) {
+      recording.child.kill(process.platform === "win32" ? "SIGTERM" : "SIGINT");
+      await new Promise((resolve) => {
+        const timeout = setTimeout(() => { timedOut = true; recording.child.kill("SIGKILL"); resolve(); }, 5000);
+        recording.child.once("exit", () => { clearTimeout(timeout); resolve(); });
       });
-    });
+    }
     this.recordings.delete(serial);
+    const file = inspectMp4File(recording.file);
+    const unexpectedExitCode = recording.exitCode !== null && recording.exitCode !== 0;
     return {
       recording: false,
-      file: recording.file,
-      exists: fs.existsSync(recording.file),
+      exists: file.exists && !endedBeforeStop && !timedOut && !unexpectedExitCode,
+      bytes: file.bytes,
+      unknown: endedBeforeStop || timedOut || unexpectedExitCode,
     };
   }
   close() {
@@ -682,4 +702,5 @@ module.exports = {
   validateSerial,
   validatePoint,
   mediaIndexConfirmed,
+  inspectMp4File,
 };

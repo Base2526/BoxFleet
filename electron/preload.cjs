@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 const invoke = (name, payload) => ipcRenderer.invoke(`boxfleet:${name}`, payload);
 contextBridge.exposeInMainWorld("boxFleet", {
+  hostPlatform: process.platform,
   linkRoutes: (ids, primary) => invoke("link-routes", { ids, primary }),
   selectRoute: (id, independent = false) =>
     invoke("select-route", { id, independent }),
@@ -41,8 +42,9 @@ contextBridge.exposeInMainWorld("boxFleet", {
   deleteGroup: (id) => invoke("delete-group", id),
   screenshot: (id) => invoke("screenshot", id),
   saveScreenshot: (id) => invoke("save-screenshot", id),
-  openDetached: (id) => invoke("open-detached", id),
-  startRecording: (id) => invoke("start-recording", id),
+  openDetached: (id, floating = false) => invoke("open-detached", { deviceId: id, floating }),
+  pasteDesktopClipboard: (input) => invoke("paste-desktop-clipboard", input),
+  startRecording: (id, connectionId) => invoke("start-recording", { id, connectionId }),
   stopRecording: (id) => invoke("stop-recording", id),
   chooseFile: () => invoke("choose-file"),
   prepareSlotFiles: (input) => invoke("prepare-slot-files", input),

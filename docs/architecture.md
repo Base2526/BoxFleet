@@ -6,7 +6,7 @@
 
 `electron/profile.cjs` คัดลอกไฟล์ข้อมูลและ Chromium Local Storage จากโปรไฟล์ Desktop เดิมไปโปรไฟล์ `boxfleet` เฉพาะเมื่อยังไม่มีข้อมูลใหม่ และไม่แก้ต้นฉบับ `src/main.tsx` ย้ายค่า `box-nav` เป็น `boxfleet-nav` เมื่ออ่านครั้งแรก `backend/env.cjs` ให้ `BOXFLEET_*` มาก่อน `BOX_PHONE_*` เพื่อให้ Agent และการตั้งค่าเดิมยังใช้ได้ โปรโตคอล Agent `/v1` รุ่น 2 และ package `th.boxphone.input` ของ APK ที่ลงนามแล้วคงเดิม ตัวติดตั้ง Windows ใช้ `appId` ใหม่และ NSIS GUID เดิมเพื่อรักษาเส้นทางอัปเกรด
 
-หน้าต่างแยกเป็น `BrowserWindow` ปกติ ไม่มี always-on-top หรือ dock คำสั่ง clipboard ที่มีเป็น Android copy/paste keyevent ไม่อ่าน clipboard ของคอม และ notification ที่มีเป็นการเปิด/ปิดแผง ไม่อ่านรายการหรือเนื้อหา (`backend/providers.cjs`, `backend/commands.cjs`)
+หน้าต่างแยกเป็น `BrowserWindow` ที่ผูกกับตัวตนเครื่อง connection/transport/session และ actor เช่นเดิม บน Windows/macOS ผู้ใช้เลือก `setAlwaysOnTop` ตอนเปิดได้; Linux ใช้หน้าต่างแยกปกติ ไม่มี dock `src/macro-shortcut.ts` กรอง F2 เมื่อกำลังอัด Macro โดยเว้นช่องกรอกและ dialog อื่น `backend/desktop-clipboard.cjs` อ่าน clipboard คอมใน Electron main เฉพาะเมื่อกดปุ่ม ตรวจสิทธิ์/capability/connection/session และส่ง `text` ผ่าน Coordinator; audit/journal/diagnostic เก็บชนิดคำสั่งกับผล ไม่เก็บข้อความ Android copy/paste keyevent ยังแยกจากทางนี้ และ notification ยังมีเพียงเปิด/ปิดแผง (`backend/providers.cjs`, `backend/commands.cjs`)
 
 แผนไฟล์รายช่องใน `backend/slot-files.cjs` อ่านเฉพาะโฟลเดอร์ตามหมายเลขช่องในทะเบียน เก็บ token แผนในหน่วยความจำของ Coordinator 5 นาที Preview ไม่ส่ง path ไฟล์ให้ renderer งานใช้ journal รายขั้นเดียวกับ Macro และ `backend/transfer.cjs` ตรวจ SHA-256 อีกครั้งก่อน dispatch ทุกไฟล์ การเปลี่ยนช่องหรือ connection ปิดทางส่งก่อนออกคิว ผล unknown ไม่ถูกส่งซ้ำอัตโนมัติ Agent รับไฟล์พร้อม hash และส่งค่า `mediaScan` ไป provider; Android ตรวจ MediaStore หลัง broadcast หากยืนยันไม่ได้จะเป็น unknown
 
@@ -52,7 +52,7 @@ Coordinator แปลง UUID ในทะเบียนเป็นโฮส�
 
 คำสั่งเคลื่อนผ่านคิวรวม คิวต่อโฮสต์ และการล็อกอุปกรณ์ทีละคำสั่ง การจองและสิทธิ์ตรวจเมื่อคิวพร้อมส่ง ค่าที่ขาดการตอบรับมีสถานะ unknown งานและ audit มี correlation ID และเวลา Agent รับชุดคำสั่งจำกัดผ่านโปรโตคอล 2 ไฟล์ถูกส่งเป็นเนื้อหาพร้อมแฮช ตรวจ SHA-256 บนโฮสต์ก่อนใช้ แล้วล้าง staging
 
-Android ส่ง H.264 จาก screenrecord ผ่าน FFmpeg บนโฮสต์ ส่ง JPEG ล่าสุดให้ renderer พร้อมลำดับและเวลา จอรวมแบ่งหน้า จอสดมีเพดานต่อ Agent และหมดอายุเมื่อหยุดอ่าน Renderer เขียน WebM บน Coordinator ผ่าน IPC เป็นชิ้น อุปกรณ์ iOS ใช้ xcdevice หรือ simctl และ adapter สำหรับ Appium session ที่ผูก UDID
+Android ส่ง H.264 จาก screenrecord ผ่าน FFmpeg บนโฮสต์ ส่ง JPEG ล่าสุดให้ renderer พร้อมลำดับและเวลา จอรวมแบ่งหน้า จอสดมีเพดานต่อ Agent และหมดอายุเมื่อหยุดอ่าน Renderer เขียน WebM ผ่าน IPC เป็นชิ้น; main ตรึง connection/session ระหว่างบันทึก ลบไฟล์ชั่วคราวเมื่อยกเลิกหรือปิด และไม่รายงานสำเร็จเมื่อไม่มีข้อมูลหรือ header ไม่ใช่ WebM MP4 ผ่าน scrcpy เฉพาะ Android local ตรึง connection และ actor; การหยุดตรวจว่าไฟล์ไม่ว่างและมี `ftyp` แต่ยังไม่ใช่การรับรองว่าเล่นได้ อุปกรณ์ iOS ใช้ xcdevice หรือ simctl และ adapter สำหรับ Appium session ที่ผูก UDID โดยตรวจ UDID ซ้ำก่อนภาพนิ่ง/คำสั่ง; ยังไม่มี iOS live media หรือเส้นทาง IPA/ไฟล์ที่ยืนยันปลายทางได้
 
 JsonStore เขียนไฟล์ชั่วคราวและ rename บน filesystem เดียวกัน เก็บผลล่าสุดและ snapshot ของ Macro บันทึกรอบ scheduler ก่อนส่ง คิวที่เคยรันแล้วแอปปิดจะถูกทำเครื่องหมาย interrupted เพื่อให้ผู้ใช้ตรวจผล เมื่อพื้นที่จัดเก็บหรือไฟล์หลักเสีย ให้ใช้สำเนาที่ตรวจสอบแล้ว
 

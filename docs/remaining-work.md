@@ -5,18 +5,21 @@
 | งาน | สถานะปัจจุบัน | สิ่งที่ต้องตรวจ/ทำต่อ |
 | --- | --- | --- |
 | Android จริง | มี unit/integration tests และบันทึก UI simulator 14 สถานการณ์ของรอบก่อนเพิ่ม log | ทดสอบ app foreground, clear/uninstall/stop, ส่งไฟล์และ MediaStore บน Android หลายรุ่น โดยได้รับอนุญาตก่อนส่งคำสั่ง |
-| อัปเกรดชื่อแอป | BoxFleet คัดลอกโปรไฟล์เดิมเฉพาะครั้งแรก และ Windows installer คง GUID อัปเกรด | ตรวจการติดตั้งทับรุ่นเดิมบนเครื่องผู้ใช้จริง โดยไม่เปลี่ยนข้อมูลเดิม; โปรไฟล์ Mac และ Linux ยังต้องตรวจแยก |
+| อัปเกรดชื่อแอป | BoxFleet คัดลอกโปรไฟล์เดิมเฉพาะครั้งแรกและ Windows installer คง GUID; รอบนี้สร้าง NSIS และรัน executable ที่แตกแพ็กแล้วกับโปรไฟล์ทดสอบ simulator ผ่าน | ยังไม่ติดตั้ง NSIS ทับข้อมูลผู้ใช้จริงหรือทดสอบ signing; โปรไฟล์ Mac และ Linux ต้องตรวจแยก |
 | Android helper | Desktop แสดงชื่อ BoxFleet Input แต่ APK ที่รวมยังใช้ชื่อและ package เดิม | ต้องมี signing key และเส้นทางอัปเดตที่ยืนยันได้ก่อนเปลี่ยน APK; ห้ามถือว่าป้ายชื่อ Android เปลี่ยนแล้ว |
 | ไฟล์รายช่องหลายไฟล์ | เสร็จฝั่งซอฟต์แวร์: 1–10 ไฟล์ต่อช่อง, preview/hash และผลรายขั้น | ตรวจสายหลุด/โฟลเดอร์ใหญ่/MediaStore บนโทรศัพท์จริง; บาง Android อาจไม่อนุญาต `content query` จึงขึ้น unknown |
 | Split APK/Agent/STF export | base/split ผ่าน Android local/Agent พร้อม hash/ขนาด, STF ปิด capability | ตรวจแอปที่มี split และสิทธิ์อ่าน APK จริงข้าม Agent; STF ไม่มีเส้นทางอ่านไฟล์ APK ที่เชื่อถือได้ จึงยังไม่รองรับ |
 | ADB key บอร์ดไร้จอ | UI เลือก RSA key นอกรีโปและ restart server หลังตรวจคิวว่าง | ตรวจ ACL และ public key provisioning บนบอร์ดจริง; UI นี้ใช้กับโฮสต์ Desktop local ส่วน Agent ต้องตั้ง key ที่โฮสต์นั้น |
-| จอสด 60 fps และหน้าต่างแยก | มี probe เฟรมต้นทาง 55 fps, received FPS, จอแยกผ่าน Coordinator และ resource budget | วัด 60 fps, เฟรมค้าง, CPU/RAM และ soak บน Android/Agent จริง; STF ไม่มี proof 60 fps จึงไม่ประกาศ |
-| Clipboard และ notification | คัดลอก/วางผ่าน Android keyevent และเปิด/ปิดแผงแจ้งเตือนผ่าน `cmd statusbar` | ยังไม่มีการอ่าน/กำหนดเนื้อหา clipboard หรือรายการ notification; Android ไม่มี ADB CLI ที่เสถียรสำหรับข้อมูลนี้ และคีย์ลงนามของ prebuilt helper ไม่อยู่ใน checkout จึงยังไม่เปลี่ยน APK โดยไม่มีเส้นทางอัปเดตที่ยืนยันได้ |
-| รายละเอียด UI เทียบ PhoneFarm | มีหน้าต่างควบคุมแยก, ตัวอัด Macro และ text action | ยังไม่มีหน้าต่างลอยทับแอปอื่นหรือ dock, F2 จบการอัด และการอ่าน clipboard คอมเพื่อวางตรง; ต้องออกแบบและทดสอบ UI ก่อนเพิ่ม |
+| จอสด 60 fps และหน้าต่างแยก | มี probe เฟรมต้นทาง 55 fps, received FPS, จอแยกผ่าน Coordinator และ resource budget; โหมดลอยทับผ่าน Electron simulator บน Windows และซอร์สเปิดใช้บน macOS | วัด 60 fps, เฟรมค้าง, CPU/RAM และ soak บน Android/Agent จริง; ยังไม่ตรวจหน้าต่างลอยบน macOS; Linux มีเฉพาะหน้าต่างแยกปกติและยังไม่มี dock; STF ไม่มี proof 60 fps |
+| Clipboard และ notification | คัดลอก/วางผ่าน Android keyevent; ปุ่มส่งข้อความจาก clipboard คอมอ่านเมื่อกดและส่งผ่าน Coordinator; เปิด/ปิดแผงแจ้งเตือนผ่าน `cmd statusbar` | ต้องตรวจผลข้อความ/แผงในแอปบน Android จริง; ยังไม่มี API ที่ยืนยันการอ่าน/กำหนด clipboard Android หรืออ่านรายการ notification ได้ คีย์ลงนาม prebuilt helper ไม่อยู่ใน checkout จึงปิด capability เหล่านี้ |
+| รายละเอียด UI เทียบ PhoneFarm | F2 จบ Macro, หน้าต่างแยกและลอยทับ Windows/macOS, ปุ่มส่งข้อความจาก clipboard คอมผ่าน UI simulator | ยังไม่มี dock; ตรวจ focus/dialog และหน้าต่างลอยทับบน Windows/macOS ที่จะใช้จริง; Linux window manager ไม่รับประกัน always-on-top |
+| iOS live/ติดตั้ง/ไฟล์ | มีทะเบียน ภาพนิ่งและ adapter คำสั่งผ่าน Appium session ที่ตรวจ UDID ซ้ำก่อนภาพหรือคำสั่ง | ยังไม่มี iOS live media, บันทึกวิดีโอ, ติดตั้ง IPA หรือส่งไฟล์ iOS ผ่าน UI เพราะยังไม่มีเส้นทางตรวจ signing/UDID/ผลปลายทางที่ทดสอบได้; iPhone จริงต้องมี signed WDA |
+| การอัดวิดีโอ | WebM ตรึง connection/session ขณะเขียนและล้าง partial เมื่อยกเลิก/ปิด; MP4 scrcpy ตรึง connection/actor และตรวจไฟล์ไม่ว่างพร้อม header | ยังไม่ตรวจไฟล์ MP4 ด้วย decoder หรือ scrcpy บน Android จริง, พื้นที่เต็มและการปิดแอปในสภาพแวดล้อมจริง; header ไม่รับรองว่าไฟล์เล่นได้ |
+| USB throughput | หน้าโฮสต์แสดง **ไม่มีข้อมูลที่ยืนยันได้** พร้อมแหล่งที่มาเมื่อระบบไม่มี counter | `usbThroughput` ยังเป็น null; อย่าใช้จำนวนอุปกรณ์ USB ประมาณอัตรารับส่ง ต้องมีตัวนับระบบปฏิบัติการที่ตรวจสอบได้ก่อนแสดงตัวเลข |
 | สคริปต์/คำสั่งขั้นสูง | DSL/API จำกัดที่ทดสอบ deadline ก่อนขั้นถัดไป, 20 ขั้น, 8 KiB, concurrency และสิทธิ์ | คำสั่งที่ส่งแล้วอาจจบหลัง deadline; ไม่มี arbitrary JavaScript/shell โดยตั้งใจ ถ้าต้องเพิ่มคำสั่ง ให้เพิ่ม schema/capability/ผลลัพธ์ใน Coordinator และ provider รายคำสั่ง |
-| Log วินิจฉัย | มี JSON Lines แยกจาก audit/journal, export ตามช่วง, event ระดับฟีเจอร์/scheduler, หลักฐาน Agent ผ่าน loopback และ regression tests | ตรวจการส่งออกผ่าน UI Electron แบบครบเส้นทาง รวม Agent ออฟไลน์/เก่า, สิทธิ์และพื้นที่ log บน Windows/macOS/Linux, ประสิทธิภาพบนดิสก์ช้า และพฤติกรรม Agent/STF/โทรศัพท์จริงในระบบที่ได้รับอนุญาต; จำนวนเหตุการณ์ที่ถูกหมุนก่อนเปิดแอปรอบนี้นับย้อนหลังไม่ได้ |
+| Log วินิจฉัย | JSON Lines แยก audit/journal, export ตามช่วง, event ฟีเจอร์/scheduler; UI Electron simulator ตรวจ 24 ชั่วโมง/7 วัน/14 วันและ Agent loopback ออฟไลน์แล้ว | ยังต้องตรวจ Agent รุ่นเก่า, สิทธิ์/พื้นที่ log บน Windows/macOS/Linux, ดิสก์ช้า และระบบจริง; จำนวนเหตุการณ์ที่หมุนก่อนเปิดแอปรอบนี้นับย้อนหลังไม่ได้ |
 
-[ตารางเทียบฟีเจอร์](phonefarm-parity.md) · [ผลตรวจรอบนี้](acceptance.md)
+[ตารางเทียบฟีเจอร์](phonefarm-parity.md) · [ผลตรวจรอบนี้](acceptance.md) · [รายการตรวจรับภาคสนาม](field-acceptance.md)
 
 ## บันทึกย้อนหลัง: ข้อจำกัดของรุ่น 0.3.1
 

@@ -186,12 +186,14 @@ export type Snapshot = {
   simulator: boolean;
   diagnosticStatus?: { writable: boolean; writeFailures: number; queueDropped: number;
     pending: number; previousRunIncompleteObserved: boolean } | null;
-  metrics: { memoryMb: number; uptimeSeconds: number; host: string; hostFreeMiB?: number; cpuPercent?: number | null };
+  metrics: { memoryMb: number; uptimeSeconds: number; host: string; hostFreeMiB?: number; cpuPercent?: number | null;
+    usbThroughput?: number | null; usbSource?: string; usbThroughputUnit?: string };
 };
 
 declare global {
   interface Window {
     boxFleet: {
+      hostPlatform: string;
       linkRoutes(ids: string[], primary: string): Promise<void>;
       selectRoute(id: string, independent?: boolean): Promise<void>;
       testStf(input: {
@@ -275,8 +277,9 @@ declare global {
       deleteGroup(id: string): Promise<void>;
       screenshot(id: string): Promise<string>;
       saveScreenshot(id: string): Promise<boolean>;
-      openDetached(id: string): Promise<unknown>;
-      startRecording(id: string): Promise<unknown>;
+      openDetached(id: string, floating?: boolean): Promise<unknown>;
+      pasteDesktopClipboard(input: { deviceId: string; connectionId?: string; boxSession?: string }): Promise<unknown>;
+      startRecording(id: string, connectionId?: string): Promise<unknown>;
       stopRecording(id: string): Promise<unknown>;
       chooseFile(): Promise<string | null>;
       prepareSlotFiles(input: { deviceIds: string[]; mediaScan: boolean }): Promise<{

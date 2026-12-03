@@ -29,6 +29,9 @@ test("schema writes only approved fields and rejects arbitrary records and paylo
     assert.equal(row.outcome, "succeeded");
     assert.equal(safeRecord("COMMAND_FINISHED", { outcome: "unknown", password: secret }).outcome, "unknown");
     assert.equal(safeRecord("FEATURE_RESULT", { outcome: "succeeded", feature: "wireless_pair", text: secret }).feature, "wireless_pair");
+    assert.deepEqual(Object.keys(safeRecord("FEATURE_RESULT", { outcome: "succeeded", feature: "desktop_clipboard_paste",
+      clipboard: secret, text: secret, payload: { text: secret } })),
+    ["schemaVersion", "at", "severity", "code", "source", "outcome", "feature"]);
     assert.equal(safeRecord("FEATURE_RESULT", { outcome: "succeeded", feature: secret }).feature, undefined);
     assert.equal(safeRecord("FEATURE_RESULT", { outcome: "succeeded", feature: "live_open", source: "coordinator" }).source, "coordinator");
     assert.equal(safeRecord("FEATURE_RESULT", { outcome: "succeeded", feature: "live_open", source: secret }).source, "main");

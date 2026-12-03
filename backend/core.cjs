@@ -324,12 +324,20 @@ class Coordinator extends EventEmitter {
     this.jobCancels = new Set();
     this.jobPauses = new Map();
     this.slotPlans = new Map();
+    this.recordingBindings = new Map();
     this.adbRestarting = false;
     this.exportInFlight = false;
     this.runningSchedules = new Set();
     require("./store.cjs").recoverRegistryAndJobs(this.store.data);
     this.store.save();
     this.agent.on("update", () => {
+      for (const [key, binding] of this.recordingBindings) {
+        if (binding.starting) continue;
+        const current = this.agent.devices.find((device) => device.serial === binding.serial);
+        if (current?.state === "device" && current.connectionId === binding.connectionId) continue;
+        this.recordingBindings.delete(key);
+        Promise.resolve().then(() => this.agent.stopRecording(binding.serial)).catch(() => {});
+      }
       this.persistDevices();
       this.emit("update");
     });
@@ -350,6 +358,7 @@ class Coordinator extends EventEmitter {
     clearInterval(this.pollTimer);
     clearInterval(this.scheduleTimer);
     this.agent.close();
+    this.recordingBindings.clear();
     this.slotPlans.clear();
     this.resetStf();
   }
@@ -380,6 +389,11 @@ class Coordinator extends EventEmitter {
   }
   async endActor(actor) {
     const releases = [];
+    for (const [key, binding] of this.recordingBindings)
+      if (binding.actorId === actor) {
+        this.recordingBindings.delete(key);
+        releases.push(Promise.resolve().then(() => this.agent.stopRecording(binding.serial)));
+      }
     for (const [id, lease] of this.access.leases)
       if (lease.actor === actor) {
         this.access.invalidate(id);
@@ -1706,18 +1720,48 @@ class Coordinator extends EventEmitter {
     if (!item || item.hostId !== this.agent.hostId) return { stopped: false };
     return this.agent.stopMirror(item.serial);
   }
-  async startRecording(key, file) {
-    this.access.check(key);
+  async startRecording(key, file, connectionId) {
+    const actor = this.access.check(key);
     const item = this.resolveDevice(key);
-    if (item.hostId !== this.agent.hostId)
+    if (!connectionId || item.connectionId !== connectionId)
+      throw Error("การเชื่อมต่อเปลี่ยนแล้ว");
+    if (item.hostId !== this.agent.hostId || item.platform?.startsWith("iOS") ||
+        item.source === "DeviceFarmer STF")
       throw new Error("Recording currently supports local devices only");
-    return this.agent.startRecording(item.serial, file);
+    if (this.recordingBindings.has(key)) throw Error("เครื่องนี้กำลังบันทึกวิดีโอแล้ว");
+    const generation = this.access.generation(key);
+    const binding = { serial: item.serial, connectionId, actorId: actor.id, starting: true };
+    this.recordingBindings.set(key, binding);
+    try {
+      const result = await this.agent.startRecording(item.serial, file);
+      const current = this.devices().find((device) => device.id === key);
+      let stillAllowed = false;
+      try {
+        stillAllowed = this.recordingBindings.get(key) === binding &&
+          this.access.generation(key) === generation &&
+          this.access.check(key).id === actor.id;
+      } catch { /* The session or lease changed during startup. */ }
+      if (!stillAllowed || current?.connectionId !== connectionId) {
+        await Promise.resolve().then(() => this.agent.stopRecording(item.serial)).catch(() => {});
+        throw Error("การเชื่อมต่อหรือสิทธิ์เปลี่ยนระหว่างเริ่มบันทึก");
+      }
+      binding.starting = false;
+      return result;
+    } catch (error) {
+      this.recordingBindings.delete(key);
+      throw error;
+    }
   }
   async stopRecording(key) {
-    const item = this.devices().find((device) => device.id === key);
-    if (!item || item.hostId !== this.agent.hostId)
-      throw new Error("Local device not found");
-    return this.agent.stopRecording(item.serial);
+    const actor = this.access.require("operator");
+    const binding = this.recordingBindings.get(key);
+    if (!binding) return { recording: false, exists: false, unknown: true };
+    if (binding.starting) throw Error("กำลังเริ่มบันทึกวิดีโอ");
+    if (binding.actorId !== actor.id) throw Error("session ของผู้เริ่มบันทึกเปลี่ยนแล้ว");
+    this.recordingBindings.delete(key);
+    const result = await this.agent.stopRecording(binding.serial);
+    const current = this.devices().find((device) => device.id === key);
+    return { ...result, unknown: result.unknown || current?.connectionId !== binding.connectionId };
   }
   async batch(
     {

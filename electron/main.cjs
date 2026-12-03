@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog, shell, clipboard } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const { JsonStore } = require("../backend/store.cjs");
@@ -17,10 +17,11 @@ function featureFor(name, payload) {
   const fixed = { reserve: payload?.minutes === 0 ? "release" : "reservation",
     "login-stf": "stf_login", "start-recording": "recording_start", "stop-recording": "recording_stop",
     "export-data": "backup_export", "import-data": "backup_import", "restore-previous": "backup_restore",
-    "select-adb-key": "adb_key" };
+    "select-adb-key": "adb_key", "paste-desktop-clipboard": "desktop_clipboard_paste" };
   if (Object.hasOwn(fixed, name)) return fixed[name];
+  if (name === "open-detached") return payload?.floating ? "detached_float" : "detached_open";
   if (name === "wireless") return payload?.mode === "pair" ? "wireless_pair" : payload?.mode === "connect" ? "wireless_connect" : null;
-  if (name === "video-file") return payload?.op === "open" ? "video_open" : payload?.op === "finish" ? "video_finish" : null;
+  if (name === "video-file") return payload?.op === "open" ? "video_open" : payload?.op === "finish" ? "video_finish" : payload?.op === "cancel" ? "video_cancel" : null;
   return null;
 }
 function watchRenderer(win, source) {
@@ -93,6 +94,7 @@ const operatorOps = new Set([
   "stop-recording",
   "video-file",
   "open-detached",
+  "paste-desktop-clipboard",
   "probe-60",
 ]);
 function authorized() {
@@ -121,6 +123,7 @@ function bind(name, fn) {
       );
       if (desktopSession) {
         for (const entry of detachedWindows.values()) entry.win.close();
+        await closeVideos?.();
         desktopSession.revoked = true;
         await coordinator.endActor(desktopSession.id);
       }
@@ -132,6 +135,7 @@ function bind(name, fn) {
     if (name === "logout") {
       const old = desktopSession;
       for (const entry of detachedWindows.values()) entry.win.close();
+      await closeVideos?.();
       desktopSession = null;
       if (old) {
         old.revoked = true;
@@ -148,7 +152,7 @@ function bind(name, fn) {
       const feature = featureFor(name, payload);
       const featureContext = { feature, source: "main", actorId: desktopSession?.id || "desktop",
         correlationId: feature ? require("node:crypto").randomUUID() : undefined,
-        deviceId: name === "reserve" ? payload?.id : ["start-recording", "stop-recording"].includes(name) ? payload : undefined,
+        deviceId: name === "reserve" ? payload?.id : name === "start-recording" ? payload?.id : name === "stop-recording" ? payload : ["open-detached", "paste-desktop-clipboard"].includes(name) ? payload?.deviceId : undefined,
         hostId: name === "login-stf" ? payload : name === "wireless" ? payload?.hostId : undefined };
       let featureStage = "validation";
       const advance = (stage) => { featureStage = stage; };
@@ -165,10 +169,14 @@ function bind(name, fn) {
         throw error; }
       try {
         const result = await fn(payload, featureContext.correlationId, advance);
-        if (feature && name !== "reserve") log("FEATURE_RESULT", { ...featureContext,
-          outcome: result === false || result === null ? "cancelled" : "succeeded",
-          stage: result === false || result === null ? featureStage : "completed",
-          ...(result === false || result === null ? { reasonCode: "user_cancelled" } : {}) });
+        if (feature && name !== "reserve") {
+          const outcome = result?.unknown === true ? "unknown" :
+            result === false || result === null ? "cancelled" : "succeeded";
+          log("FEATURE_RESULT", { ...featureContext, outcome,
+            stage: outcome === "cancelled" ? featureStage : "completed",
+            ...(outcome === "cancelled" ? { reasonCode: "user_cancelled" } :
+              outcome === "unknown" ? { reasonCode: "unknown" } : {}) });
+        }
         return result;
       } catch (error) {
         if (feature && name !== "reserve") log("FEATURE_RESULT", { ...featureContext, stage: featureStage,
@@ -336,19 +344,24 @@ app.whenReady().then(() => {
     return coordinator.action(entry.deviceId, action, { connectionId: entry.connectionId,
       transportId: entry.transportId, boxSession: entry.boxSession });
   }));
-  bind("open-detached", (deviceId) => {
+  bind("open-detached", ({ deviceId, floating = false }) => {
+    if (floating && !["win32", "darwin"].includes(process.platform))
+      throw Error("โหมดลอยทับรองรับ Windows และ macOS");
     const device = coordinator.resolveDevice(deviceId);
     coordinator.access.check(deviceId);
     const cap = device.source === "DeviceFarmer STF" ? "live" : "screenshot";
     if (!device.capabilities?.includes(cap) || !device.capabilities.includes("tap"))
       throw Error("Provider หรือ session นี้ไม่รองรับจอควบคุมแยก");
     const existing = [...detachedWindows.values()].find((entry) => entry.deviceId === deviceId &&
-      entry.connectionId === device.connectionId && entry.actorId === coordinator.access.actor().id);
-    if (existing) { existing.win.focus(); return true; }
+      entry.connectionId === device.connectionId && entry.transportId === device.transportId &&
+      entry.boxSession === device.boxSession && entry.hostId === device.hostId &&
+      entry.actorId === coordinator.access.actor().id);
+    if (existing) { existing.win.setAlwaysOnTop(floating); existing.win.focus(); return true; }
     const win = new BrowserWindow({ width: 520, height: 920, minWidth: 320, minHeight: 500,
       backgroundColor: "#0c1524", icon: appIcon, webPreferences: { preload: path.join(__dirname, "detached-preload.cjs"),
         contextIsolation: true, nodeIntegration: false, sandbox: true } });
     watchRenderer(win, "detached");
+    if (floating) win.setAlwaysOnTop(true);
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.webContents.on("will-navigate", (event) => event.preventDefault());
     const entry = { win, deviceId, connectionId: device.connectionId,
@@ -365,6 +378,10 @@ app.whenReady().then(() => {
     win.loadFile(path.join(__dirname, "detached.html"));
     return true;
   });
+  bind("paste-desktop-clipboard", (input) =>
+    require("../backend/desktop-clipboard.cjs").pasteDesktopClipboard({
+      coordinator, clipboard, ...input,
+    }));
   bind("wireless", (input, correlationId, advance) => {
     if (input.hostId === "local" && provider.tools.adb === "simulator")
       throw Error("จับคู่ Wi-Fi ได้ในโหมดอุปกรณ์จริง");
@@ -461,9 +478,13 @@ app.whenReady().then(() => {
     fs.writeFileSync(result.filePath, Buffer.from(match[2], "base64"));
     return true;
   });
-  bind("start-recording", async (id, _correlationId, advance) => {
+  bind("start-recording", async ({ id, connectionId }, _correlationId, advance) => {
     const device = coordinator.devices().find((item) => item.id === id);
     if (!device) throw new Error("Device not found");
+    coordinator.access.check(id);
+    if (!connectionId || device.connectionId !== connectionId || device.hostId !== coordinator.agent.hostId ||
+        device.platform?.startsWith("iOS") || device.source === "DeviceFarmer STF")
+      throw Error("เครื่องหรือการเชื่อมต่อไม่รองรับการบันทึก MP4");
     const label = (device.name || device.serial)
       .replace(/[^a-zA-Z0-9_-]/g, "_")
       .slice(0, 40);
@@ -477,7 +498,7 @@ app.whenReady().then(() => {
     });
     if (result.canceled || !result.filePath) return false;
     advance("dispatch");
-    return coordinator.startRecording(id, result.filePath);
+    return coordinator.startRecording(id, result.filePath, connectionId);
   });
   bind("stop-recording", (id, _correlationId, advance) => { advance("dispatch"); return coordinator.stopRecording(id); });
   bind("save-macro", (input) => coordinator.saveMacro(input));
@@ -662,14 +683,14 @@ app.whenReady().then(() => {
 
 let closingLog = false;
 app.on("before-quit", (event) => {
-  closeVideos?.();
   operatorServer?.close();
   coordinator?.close();
   if (diagnosticLog && !closingLog) {
     event.preventDefault();
     closingLog = true;
     log("APP_STOPPED", { outcome: "stopped", appVersion: app.getVersion() });
-    diagnosticLog.close().finally(() => { diagnosticLog.finishRun(); app.quit(); });
+    Promise.allSettled([Promise.resolve().then(() => closeVideos?.()), diagnosticLog.close()])
+      .finally(() => { diagnosticLog.finishRun(); app.quit(); });
   }
 });
 process.on("uncaughtExceptionMonitor", () => {
