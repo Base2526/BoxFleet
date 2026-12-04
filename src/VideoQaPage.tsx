@@ -7,10 +7,12 @@ const stateNames: Record<string, string> = { queued: "รอตรวจ", openi
   playing: "กำลังตรวจการเล่น", completed: "ผู้ใช้ยืนยันว่าเล่นจบ", monitored: "ผู้ใช้ยืนยันว่าเฝ้าดู Live ครบเวลา",
   failed: "ผิดพลาด", unknown: "ไม่ทราบผล", cancelled: "ยกเลิก", running: "กำลังทำ", paused: "พัก",
   "completed-with-errors": "เสร็จโดยมีปัญหา" };
-const reasons = { login_required: "ต้องเข้าสู่ระบบ / MFA / CAPTCHA", wrong_target: "เปิดผิดวิดีโอ",
-  frame_stale: "ภาพค้าง", ad_interruption: "โฆษณาหรือหน้าต่างคั่น", video_missing: "ไม่พบวิดีโอ",
+const reasons = { login_required: "ต้องเข้าสู่ระบบ", mfa_required: "ต้องยืนยันตัวตนหลายขั้น", captcha_required: "ต้องตอบ CAPTCHA",
+  wrong_target: "เปิดผิดวิดีโอ", frame_stale: "ภาพค้าง", buffering: "รอโหลด/เล่นสะดุด",
+  ad_interruption: "โฆษณาคั่น", popup_interruption: "หน้าต่างคั่น", access_restricted: "ไม่มีสิทธิ์ดูคอนเทนต์",
+  evidence_insufficient: "หลักฐานไม่พอยืนยันการเล่นหรือจุดจบ", video_missing: "ไม่พบวิดีโอ",
   ui_changed: "หน้าจอแอปเปลี่ยน", connection: "การเชื่อมต่อเปลี่ยน", provider: "แอปไม่ตอบสนอง",
-  unknown: "ยังตรวจสาเหตุไม่ได้" } as const;
+  session: "เซสชันเปลี่ยนหรือหมดอายุ", unknown: "ยังตรวจสาเหตุไม่ได้" } as const;
 const localDateTime = (value: string) => { const date = new Date(value); return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
 type ImportPreview = Awaited<ReturnType<Window["boxFleet"]["videoQaImportPreview"]>>;
 type PlanPreview = Awaited<ReturnType<Window["boxFleet"]["videoQaPreview"]>>;
@@ -35,6 +37,7 @@ export function VideoQaPage({ snapshot, role, perform, focusDevice }: {
   const [planName, setPlanName] = useState(""), [mode, setMode] = useState<"distribute" | "compare">("distribute");
   const [videoIds, setVideoIds] = useState<string[]>([]), [deviceIds, setDeviceIds] = useState<string[]>([]);
   const [rounds, setRounds] = useState("1"), [startsAt, setStartsAt] = useState(""), [roundInterval, setRoundInterval] = useState("0"), [endsAt, setEndsAt] = useState("");
+  const [autoQueue, setAutoQueue] = useState(false);
   const [planId, setPlanId] = useState(""), [editPlanId, setEditPlanId] = useState(""), [preview, setPreview] = useState<PlanPreview | null>(null), [previewedId, setPreviewedId] = useState("");
   const [runId, setRunId] = useState(""), [resultFilter, setResultFilter] = useState("all"), [resultPage, setResultPage] = useState(0);
   const [sourceFilter, setSourceFilter] = useState("all"), [videoFilter, setVideoFilter] = useState("all"), [deviceFilter, setDeviceFilter] = useState("all");
@@ -159,6 +162,7 @@ export function VideoQaPage({ snapshot, role, perform, focusDevice }: {
           <label>เวลาเริ่ม (เว้นว่างเพื่อเริ่มทันที)<input type="datetime-local" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} disabled={!canPlan} /></label>
           <label>ระยะห่างแต่ละรอบ (นาที)<input type="number" min="0" max="10080" value={roundInterval} onChange={(e) => setRoundInterval(e.target.value)} disabled={!canPlan} /></label>
           <label>เวลาสิ้นสุด<input type="datetime-local" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} disabled={!canPlan} /></label></div>
+        <label><input type="checkbox" checked={autoQueue} onChange={(e) => setAutoQueue(e.target.checked)} disabled={!canPlan} /> สร้างคิวตรวจอัตโนมัติเมื่อถึงเวลา (ไม่เปิดแอปหรือวิดีโอ)</label>
         <h3>เลือกวิดีโอ ({videoIds.length})</h3><div className="video-qa-checks">{videos.filter((row) => row.active && sourceById.get(row.sourceId)?.active).slice(0, 200).map((row) =>
           <label key={row.id}><input type="checkbox" checked={videoIds.includes(row.id)} onChange={() => toggle(row.id, videoIds, setVideoIds)} disabled={!canPlan} /> {sourceById.get(row.sourceId)?.label} / {row.label}</label>)}</div>
         {videos.length > 200 && <p className="muted">แสดง 200 วิดีโอแรก; นำเข้าทะเบียนได้ แต่หน้าจอเลือกแผนยังจำกัด 200 รายการ</p>}
@@ -171,9 +175,9 @@ export function VideoQaPage({ snapshot, role, perform, focusDevice }: {
           <label key={row.id}><input type="checkbox" checked={deviceIds.includes(row.id)} onChange={() => toggle(row.id, deviceIds, setDeviceIds)} disabled={!canPlan} /> {row.name || row.deviceName || row.model || row.serial} · {row.state}</label>)}</div>
         <button className="button" disabled={!canPlan || !endsAt || !Number.isFinite(Date.parse(endsAt)) || (!!startsAt && !Number.isFinite(Date.parse(startsAt)))} onClick={() => perform(() => window.boxFleet.videoQaSavePlan({ id: editPlanId || undefined, name: planName, mode,
           videoIds, deviceIds, maxRounds: Number(rounds), startsAt: startsAt ? new Date(startsAt).toISOString() : undefined,
-          roundIntervalMinutes: Number(roundInterval), endsAt: new Date(endsAt).toISOString() }), "บันทึกแผนตรวจแล้ว")
+          roundIntervalMinutes: Number(roundInterval), endsAt: new Date(endsAt).toISOString(), autoQueue }), "บันทึกแผนตรวจแล้ว")
           .then((ok) => { if (ok) { setPreview(null); setPreviewedId(""); } })}>บันทึกแผน</button>
-        {" "}<button className="button" onClick={() => { setEditPlanId(""); setPlanName(""); setVideoIds([]); setDeviceIds([]); setRounds("1"); setStartsAt(""); setRoundInterval("0"); setEndsAt(""); }}>สร้างแผนใหม่</button>
+        {" "}<button className="button" onClick={() => { setEditPlanId(""); setPlanName(""); setVideoIds([]); setDeviceIds([]); setRounds("1"); setStartsAt(""); setRoundInterval("0"); setEndsAt(""); setAutoQueue(false); }}>สร้างแผนใหม่</button>
       </section>
       <section className="panel"><h2>ทดลองดูและเริ่มแผน</h2>
         <select aria-label="เลือกแผนตรวจ" value={planId} onChange={(e) => { setPlanId(e.target.value); setPreview(null); setPreviewedId(""); }}>
@@ -181,10 +185,13 @@ export function VideoQaPage({ snapshot, role, perform, focusDevice }: {
         <button className="button" disabled={!canPlan || !planId} onClick={() => { const row = plans.find((entry) => entry.id === planId); if (!row) return;
           setEditPlanId(row.id); setPlanName(row.name); setMode(row.mode); setVideoIds(row.videoIds); setDeviceIds(row.deviceIds);
           setRounds(String(row.maxRounds)); setStartsAt(localDateTime(row.startsAt));
-          setRoundInterval(String(row.roundIntervalMinutes)); setEndsAt(localDateTime(row.endsAt)); }}>แก้ไขแผนที่เลือก</button>{" "}
+          setRoundInterval(String(row.roundIntervalMinutes)); setEndsAt(localDateTime(row.endsAt)); setAutoQueue(!!row.autoQueue); }}>แก้ไขแผนที่เลือก</button>{" "}
         <button className="button" disabled={!planId} onClick={() => previewPlan(planId)}>ทดลองดูงานรายเครื่อง</button>{" "}
-        <button className="button" disabled={!canEdit || previewedId !== planId || !preview?.some((row) => row.ready)} onClick={() =>
+        <button className="button" disabled={!canEdit || previewedId !== planId || !preview?.some((row) => row.ready) || runs.some((row) => row.planId === planId && row.state === "running")} onClick={() =>
           perform(() => window.boxFleet.videoQaStart(planId), "เริ่มรอบตรวจแล้ว").then((ok) => { if (ok) setTab("results"); })}>เริ่มแผน</button>
+        {plans.find((row) => row.id === planId)?.autoQueue && <p className="muted">แผนนี้จะสร้างคิวรายการตรวจเมื่อถึงเวลา ผู้ใช้ยังต้องเปิดวิดีโอและยืนยันผลเอง</p>}
+        {plans.find((row) => row.id === planId)?.autoQueuedAt && <p className="muted">สร้างคิวแล้วเมื่อ {new Date(plans.find((row) => row.id === planId)!.autoQueuedAt!).toLocaleString("th-TH")} · ไม่สร้างคิวซ้ำอัตโนมัติ</p>}
+        {plans.find((row) => row.id === planId)?.autoQueueStoppedReason && <p className="muted">ไม่ได้สร้างคิว: {plans.find((row) => row.id === planId)?.autoQueueStoppedReason === "timeout" ? "พ้นเวลาสิ้นสุด" : "สิทธิ์ผู้สร้างแผนไม่พร้อม"}</p>}
         {preview && <><p>รวม {preview.length} รายการ · พร้อม {preview.filter((row) => row.ready).length} · ยังทำไม่ได้ {preview.filter((row) => !row.ready).length}</p>
           <div className="table-wrap"><table><thead><tr><th>รอบ</th><th>ถึงกำหนด</th><th>แหล่ง / วิดีโอ</th><th>เครื่อง</th><th>สถานะ</th></tr></thead><tbody>
             {preview.slice(0, 100).map((row) => <tr key={row.id}><td>{row.round}</td><td>{new Date(row.dueAt).toLocaleString("th-TH")}</td><td>{row.sourceLabel} / {row.videoLabel}</td>

@@ -14,7 +14,7 @@ function saveAtomic(coordinator, fields) {
 }
 function actor(coordinator) { return coordinator.access.actor().id; }
 function event(coordinator, run, item, feature, outcome, reasonCode) {
-  coordinator.log("VIDEO_QA_EVENT", { feature, outcome, reasonCode, runId: run?.id, jobId: run?.id,
+  coordinator.log("VIDEO_QA_EVENT", { feature, outcome, reasonCode, planId: run?.planId, runId: run?.id, jobId: run?.id,
     correlationId: item?.correlationId, deviceId: item?.deviceId,
     actorId: item?.binding?.actorId || run?.actorId || coordinator.access.context.getStore()?.id || "desktop" });
 }
@@ -173,7 +173,10 @@ module.exports = {
     if (existing && this.store.data.videoQaRuns.some((run) => run.planId === existing.id && run.state === "running"))
       throw Error("รอให้รอบตรวจเดิมจบก่อนแก้แผน");
     if (!existing && rows.length >= 100) throw Error("ทะเบียนแผนตรวจเต็ม 100 รายการ");
-    const row = { id: existing?.id || id(), ...value, createdAt: existing?.createdAt || new Date().toISOString() };
+    const row = { id: existing?.id || id(), ...value, autoActorId: value.autoQueue ? actor(this) : undefined,
+      autoQueuedAt: existing?.autoQueuedAt, autoRunId: existing?.autoRunId,
+      autoQueueStoppedReason: value.autoQueue ? undefined : existing?.autoQueueStoppedReason,
+      createdAt: existing?.createdAt || new Date().toISOString() };
     if (existing) rows.splice(rows.indexOf(existing), 1, row); else rows.push(row);
     saveAtomic(this, { videoQaPlans: rows });
     return row;
@@ -196,15 +199,14 @@ module.exports = {
             "ต้องให้ผู้ใช้ยืนยันเป้าหมายและจุดจบเอง" };
     });
   },
-  videoQaStart(planId) {
+  videoQaStart(planId, options = {}) {
     this.access.require("operator");
     const plan = this.store.data.videoQaPlans.find((row) => row.id === planId);
     if (!plan) throw Error("ไม่พบแผนตรวจ");
     if (Date.parse(plan.endsAt) <= Date.now()) throw Error("แผนหมดเวลา");
     if (Date.parse(plan.startsAt) > Date.now()) throw Error("ยังไม่ถึงเวลาเริ่มแผน");
     if (this.store.data.videoQaRuns.some((run) => run.planId === planId && run.state === "running")) throw Error("แผนนี้กำลังทำอยู่");
-    const preview = this.videoQaPreview(planId);
-    if (!preview.some((row) => row.ready)) throw Error("ไม่มีเครื่องที่พร้อมตรวจ");
+    if (!options.queueOnly && !this.videoQaPreview(planId).some((row) => row.ready)) throw Error("ไม่มีเครื่องที่พร้อมตรวจ");
     const items = assignments(plan).map((item) => {
       const video = this.store.data.videoQaVideos.find((row) => row.id === item.videoId);
       const source = this.store.data.videoQaSources.find((row) => row.id === video.sourceId);
@@ -223,10 +225,43 @@ module.exports = {
       runs.splice(discard, 1);
       pruned = 1;
     }
-    saveAtomic(this, { videoQaRuns: [...runs, run], videoQaRunsPruned: this.store.data.videoQaRunsPruned + pruned });
+    const plans = plan.autoQueue && !plan.autoQueuedAt ? this.store.data.videoQaPlans.map((row) =>
+      row.id === planId ? { ...row, autoQueuedAt: run.startedAt, autoRunId: run.id } : row) : this.store.data.videoQaPlans;
+    saveAtomic(this, { videoQaRuns: [...runs, run], videoQaRunsPruned: this.store.data.videoQaRunsPruned + pruned,
+      videoQaPlans: plans });
     if (pruned) this.log("VIDEO_QA_EVENT", { feature: "video_qa_run_pruned", outcome: "stopped", actorId: actor(this), count: this.store.data.videoQaRunsPruned });
     event(this, run, null, "video_qa_plan_started", "started");
     return { id: run.id };
+  },
+  videoQaTickQueue() {
+    if (this.videoQaQueueRetryAfter > Date.now()) return;
+    const plan = this.store.data.videoQaPlans.find((row) => row.autoQueue && !row.autoQueuedAt &&
+      Date.parse(row.startsAt) <= Date.now());
+    if (!plan) return;
+    if (Date.parse(plan.endsAt) <= Date.now()) {
+      saveAtomic(this, { videoQaPlans: this.store.data.videoQaPlans.map((row) => row.id === plan.id ?
+        { ...row, autoQueue: false, autoQueueStoppedReason: "timeout" } : row) });
+      this.log("VIDEO_QA_EVENT", { feature: "video_qa_queue_skipped", outcome: "skipped", reasonCode: "timeout", planId: plan.id,
+        actorId: plan.autoActorId || "desktop" });
+      return;
+    }
+    const owner = this.accounts?.find((entry) => entry.id === plan.autoActorId);
+    if (this.accounts && (!owner || owner.expires <= Date.now() || owner.role === "viewer")) {
+      saveAtomic(this, { videoQaPlans: this.store.data.videoQaPlans.map((row) => row.id === plan.id ?
+        { ...row, autoQueue: false, autoQueueStoppedReason: "owner_unavailable" } : row) });
+      this.log("VIDEO_QA_EVENT", { feature: "video_qa_queue_skipped", outcome: "skipped", reasonCode: "owner_unavailable", planId: plan.id,
+        actorId: plan.autoActorId });
+      return;
+    }
+    try {
+      const result = this.access.context.run(owner, () => this.videoQaStart(plan.id, { queueOnly: true }));
+      this.log("VIDEO_QA_EVENT", { feature: "video_qa_queue_created", outcome: "queued", planId: plan.id, runId: result.id,
+        jobId: result.id, actorId: plan.autoActorId || "desktop" });
+    } catch (error) {
+      this.videoQaQueueRetryAfter = Date.now() + 5000;
+      this.log("VIDEO_QA_EVENT", { feature: "video_qa_queue_failed", outcome: "failed", planId: plan.id,
+        reasonCode: error?.unknown ? "connection" : "unknown", actorId: plan.autoActorId || "desktop" });
+    }
   },
   videoQaBegin({ runId, itemId }) {
     this.access.require("operator");
@@ -274,7 +309,7 @@ module.exports = {
     if (!allowed[item.state].includes(state)) throw Error("ลำดับสถานะไม่ถูกต้อง");
     if (state === "monitored" && (!video.expectedSeconds || Date.now() - Date.parse(item.startedAt) < video.expectedSeconds * 1000))
       throw Error("ยังไม่ครบระยะเวลาเฝ้าดู Live");
-    if (["failed", "unknown"].includes(state) && !["connection", "timeout", "session", "provider", "unknown", "user_cancelled", "login_required", "wrong_target", "frame_stale", "ad_interruption", "video_missing", "ui_changed"].includes(reasonCode))
+    if (["failed", "unknown"].includes(state) && !["connection", "timeout", "session", "provider", "unknown", "user_cancelled", "login_required", "mfa_required", "captcha_required", "wrong_target", "frame_stale", "buffering", "ad_interruption", "popup_interruption", "access_restricted", "evidence_insufficient", "video_missing", "ui_changed"].includes(reasonCode))
       throw Error("ระบุรหัสเหตุผลที่อนุญาต");
     item.state = state; item.updatedAt = new Date().toISOString();
     item.evidence = ["completed", "monitored", "target_verified", "playing"].includes(state) ? "operator_confirmed" : undefined;
@@ -317,7 +352,7 @@ module.exports = {
     if (previous && previous !== hash) nextItem.frameChanges = (nextItem.frameChanges || 0) + 1;
     saveAtomic(this, { videoQaRuns: nextRuns });
     this.videoQaFrameHashes.set(item.id, hash);
-    event(this, original, item, previous && previous !== hash ? "video_qa_progress_observed" : "video_qa_frame_sampled",
+    event(this, original, item, previous && previous !== hash ? "video_qa_frame_changed" : "video_qa_frame_sampled",
       previous ? previous !== hash ? "changed" : "unknown" : "started");
     return { sampledAt: nextItem.lastFrameAt, changed: previous ? previous !== hash : null,
       samples: nextItem.frameSamples, changes: nextItem.frameChanges || 0 };

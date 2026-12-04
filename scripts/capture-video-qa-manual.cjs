@@ -13,6 +13,7 @@ async function main() {
   await fs.mkdir(output, { recursive: true });
   let app;
   const capture = async (name, locator) => {
+    if (process.env.BOXFLEET_CAPTURE_AUTO_QUEUE_ONLY === "1" && name !== "auto-queue") return;
     const file = path.join(output, `video-qa-${name}.png`);
     await (locator || page).screenshot({ path: file, animations: "disabled" });
     console.log(path.relative(path.join(__dirname, ".."), file));
@@ -77,6 +78,9 @@ async function main() {
     await deviceChecks.nth(0).check();
     await deviceChecks.nth(1).check();
     await capture("plan-form", panel("สร้างแผนตรวจ"));
+    await page.getByLabel(/สร้างคิวตรวจอัตโนมัติ/).check();
+    await capture("auto-queue", panel("สร้างแผนตรวจ"));
+    await page.getByLabel(/สร้างคิวตรวจอัตโนมัติ/).uncheck();
     await page.getByRole("button", { name: "บันทึกแผน", exact: true }).click();
     await page.waitForFunction(async () => (await window.boxFleet.snapshot()).videoQaPlans.length === 1);
     const planId = await page.evaluate(async () => (await window.boxFleet.snapshot()).videoQaPlans[0].id);

@@ -39,13 +39,16 @@ async function main() {
     await page.getByLabel("เวลาสิ้นสุด").fill(localDeadline);
     await page.locator(".video-qa-checks").first().getByRole("checkbox").first().check();
     await page.locator(".video-qa-checks").nth(1).getByRole("checkbox").first().check();
+    await page.getByLabel(/สร้างคิวตรวจอัตโนมัติ/).check();
     await page.getByRole("button", { name: "บันทึกแผน", exact: true }).click();
     await page.waitForFunction(async () => (await window.boxFleet.snapshot()).videoQaPlans.length === 1);
+    assert.equal(await page.evaluate(async () => (await window.boxFleet.snapshot()).videoQaPlans[0].autoQueue), true);
     const planId = await page.evaluate(async () => (await window.boxFleet.snapshot()).videoQaPlans[0].id);
     await page.getByLabel("เลือกแผนตรวจ").selectOption(planId);
     await page.getByRole("button", { name: "ทดลองดูงานรายเครื่อง" }).click();
     await page.getByText("พร้อมตรวจด้วยผู้ใช้").waitFor();
-    await page.getByRole("button", { name: "เริ่มแผน" }).click();
+    await page.waitForFunction(async () => (await window.boxFleet.snapshot()).videoQaRuns.length === 1);
+    await page.waitForFunction(async () => !!(await window.boxFleet.snapshot()).videoQaPlans[0].autoQueuedAt);
     await page.getByRole("button", { name: "ผลรายรอบ" }).click();
     await page.getByRole("button", { name: "เริ่มตรวจ" }).click();
     await page.getByRole("button", { name: "เห็นวิดีโอเป้าหมาย" }).click();

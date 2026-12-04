@@ -185,6 +185,8 @@ body:has(.focus-modal) { overflow:hidden; }
 .theme-light .compact-stream[data-frame-state="live"] .live-status strong { color:#196248; }
 .theme-light .compact-stream[data-frame-state="stale"] .live-status strong,.theme-light .live-card .live-hint { color:#933c27; }
 .video-qa { display: grid; gap: 16px; }
+.video-qa input[type="checkbox"] { width: 18px; height: 18px; padding: 0; flex: 0 0 18px; }
+.video-qa .panel > label:has(input[type="checkbox"]) { display: flex; flex-wrap: nowrap; }
 .video-qa-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; align-items: end; margin: 12px 0; }
 .video-qa-fields label { display: grid; gap: 5px; }
 .video-qa-fields label:has(input[type="checkbox"]) { display: flex; align-items: center; }

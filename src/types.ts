@@ -124,7 +124,9 @@ export type VideoQaVideo = { id: string; sourceId: string; kind: "video" | "reel
 export type VideoQaViewer = { id: string; deviceId: string; platform: VideoQaSource["platform"];
   label: string; active: boolean; createdAt: string };
 export type VideoQaPlan = { id: string; name: string; mode: "distribute" | "compare"; videoIds: string[];
-  deviceIds: string[]; maxRounds: number; startsAt: string; roundIntervalMinutes: number; endsAt: string; createdAt: string };
+  deviceIds: string[]; maxRounds: number; startsAt: string; roundIntervalMinutes: number; endsAt: string;
+  autoQueue?: boolean; autoActorId?: string; autoQueuedAt?: string; autoRunId?: string;
+  autoQueueStoppedReason?: "timeout" | "owner_unavailable"; createdAt: string };
 export type VideoQaItem = { id: string; videoId: string; deviceId: string; round: number; state: string;
   startedAt?: string; updatedAt?: string; finishedAt?: string; evidence?: string; reasonCode?: string; correlationId?: string;
   lastFrameAt?: string; frameSamples?: number; frameChanges?: number; platform?: VideoQaSource["platform"];

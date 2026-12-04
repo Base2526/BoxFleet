@@ -2554,6 +2554,7 @@ class Coordinator extends EventEmitter {
     observe();
   }
   async tickSchedules() {
+    this.videoQaTickQueue();
     const due = this.store.data.schedules.filter(
       (schedule) =>
         schedule.enabled &&

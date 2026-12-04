@@ -129,7 +129,7 @@ test("diagnostic export retains correlation-safe run identifiers and excludes co
     c.videoQaBegin({ runId, itemId: c.store.data.videoQaRuns[0].items[0].id });
     await log.flush();
     const exported = await log.export(24), serialized = JSON.stringify(exported);
-    assert(exported.events.some((row) => row.code === "VIDEO_QA_EVENT" && row.runId === runId));
+    assert(exported.events.some((row) => row.code === "VIDEO_QA_EVENT" && row.runId === runId && row.planId === plan.id));
     assert(!serialized.includes("example-page"));
     assert(!serialized.includes("VIEWER-A"));
     assert(!serialized.includes("token="));
@@ -331,4 +331,123 @@ test("cancelling while a frame is in flight does not save a late observation", a
     assert.equal(store.data.videoQaRuns[0].items[0].frameSamples, undefined);
     assert.equal(c.videoQaFrameHashes.size, 0);
   } finally { await close(); }
+});
+
+test("automatic queue creates one bounded manual review run without device actions, including after restart", async () => {
+  const { coordinator: c, store, provider, close, actions } = fixture(2);
+  let restarted;
+  try {
+    await c.refresh();
+    const { videos } = registry(c, 2), devices = c.devices();
+    for (const device of devices) c.videoQaSaveViewer({ deviceId: device.id, platform: "facebook", label: `VIEWER-${device.serial}` });
+    const plan = c.videoQaSavePlan({ name: "auto queue", mode: "compare", videoIds: videos.map((row) => row.id),
+      deviceIds: devices.map((row) => row.id), maxRounds: 2, roundIntervalMinutes: 15, autoQueue: true,
+      endsAt: new Date(Date.now() + 3600000).toISOString() });
+    c.agent.devices[0].state = "offline";
+    c.videoQaTickQueue();
+    assert.equal(store.data.videoQaRuns.length, 1);
+    assert.equal(store.data.videoQaRuns[0].planId, plan.id);
+    assert.equal(store.data.videoQaRuns[0].items.length, 8);
+    assert(store.data.videoQaRuns[0].items.every((item) => item.state === "queued"));
+    assert.equal(store.data.videoQaPlans[0].autoRunId, store.data.videoQaRuns[0].id);
+    const backup = require("../backend/backup.cjs").validateBackup(store.export());
+    assert.equal(backup.videoQaPlans[0].autoQueue, true);
+    assert.equal(backup.videoQaPlans[0].autoRunId, store.data.videoQaRuns[0].id);
+    assert.equal(actions(), 0);
+    c.videoQaTickQueue();
+    assert.equal(store.data.videoQaRuns.length, 1);
+    c.videoQaControl({ runId: store.data.videoQaRuns[0].id, action: "cancel" });
+    c.videoQaTickQueue();
+    assert.equal(store.data.videoQaRuns.length, 1);
+    c.close();
+    restarted = new Coordinator({ store: new JsonStore(path.join(c.store.file)), agent: new DeviceAgent({ provider }) });
+    await restarted.refresh();
+    restarted.videoQaTickQueue();
+    assert.equal(restarted.store.data.videoQaRuns.length, 1);
+  } finally { restarted?.close(); await close(); }
+});
+
+test("automatic queue stops on expired owner and retries an atomic storage failure without a duplicate", async () => {
+  const { coordinator: c, store, close, actions } = fixture();
+  try {
+    await c.refresh();
+    const { videos } = registry(c), device = c.devices()[0];
+    c.videoQaSaveViewer({ deviceId: device.id, platform: "facebook", label: "VIEWER-A" });
+    const first = c.videoQaSavePlan({ name: "owner gone", mode: "distribute", videoIds: [videos[0].id],
+      deviceIds: [device.id], maxRounds: 1, autoQueue: true, endsAt: new Date(Date.now() + 3600000).toISOString() });
+    c.accounts = [];
+    c.videoQaTickQueue();
+    assert.equal(store.data.videoQaPlans.find((row) => row.id === first.id).autoQueueStoppedReason, "owner_unavailable");
+    assert.equal(store.data.videoQaRuns.length, 0);
+    c.accounts = null;
+    const second = c.videoQaSavePlan({ name: "disk retry", mode: "distribute", videoIds: [videos[0].id],
+      deviceIds: [device.id], maxRounds: 1, autoQueue: true, endsAt: new Date(Date.now() + 3600000).toISOString() });
+    const save = store.save.bind(store);
+    store.save = () => { throw Error("fixture write failure"); };
+    c.videoQaTickQueue();
+    assert.equal(store.data.videoQaPlans.find((row) => row.id === second.id).autoQueuedAt, undefined);
+    assert.equal(store.data.videoQaRuns.length, 0);
+    store.save = save;
+    c.videoQaQueueRetryAfter = 0;
+    c.videoQaTickQueue();
+    assert.equal(store.data.videoQaRuns.length, 1);
+    assert.equal(actions(), 0);
+  } finally { await close(); }
+});
+
+test("manual review reasons stay allowlisted and never turn unknown into completed", async () => {
+  const { coordinator: c, store, close } = fixture();
+  try {
+    await c.refresh();
+    const { videos } = registry(c, 5), device = c.devices()[0];
+    c.videoQaSaveViewer({ deviceId: device.id, platform: "facebook", label: "VIEWER-A" });
+    const plan = c.videoQaSavePlan({ name: "review reasons", mode: "distribute", videoIds: videos.map((row) => row.id),
+      deviceIds: [device.id], maxRounds: 1, endsAt: new Date(Date.now() + 3600000).toISOString() });
+    const { id: runId } = c.videoQaStart(plan.id);
+    for (const [index, reasonCode] of ["mfa_required", "captcha_required", "buffering", "popup_interruption", "evidence_insufficient"].entries()) {
+      const itemId = store.data.videoQaRuns[0].items[index].id;
+      c.videoQaBegin({ runId, itemId });
+      c.videoQaRecord({ runId, itemId, state: "unknown", reasonCode });
+    }
+    assert(store.data.videoQaRuns[0].items.every((item) => item.state === "unknown"));
+    assert.equal(c.videoQaReport(runId).counts.completed, 0);
+  } finally { await close(); }
+});
+
+test("scheduler tick queues due work once, preserves the owner, and never dispatches device input", async () => {
+  const { coordinator: c, store, close, actions } = fixture();
+  try {
+    await c.refresh();
+    const { videos } = registry(c), device = c.devices()[0];
+    const plan = c.videoQaSavePlan({ name: "scheduled queue", mode: "distribute", videoIds: [videos[0].id],
+      deviceIds: [device.id], maxRounds: 1, autoQueue: true, startsAt: new Date(Date.now() - 1000).toISOString(),
+      endsAt: new Date(Date.now() + 3600000).toISOString() });
+    await c.tickSchedules();
+    await c.tickSchedules();
+    assert.equal(store.data.videoQaRuns.length, 1);
+    assert.equal(store.data.videoQaRuns[0].planId, plan.id);
+    assert.equal(store.data.videoQaRuns[0].items[0].state, "queued");
+    assert.equal(actions(), 0);
+  } finally { await close(); }
+});
+
+test("auto queue trace contains plan and run IDs, and strips URL, account label, and extra payload", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "boxfleet-video-queue-log-"));
+  const log = new DiagnosticLog(root), setup = fixture(1, log);
+  try {
+    const { coordinator: c, store } = setup;
+    await c.refresh();
+    const { videos } = registry(c), device = c.devices()[0];
+    const plan = c.videoQaSavePlan({ name: "private label", mode: "distribute", videoIds: [videos[0].id],
+      deviceIds: [device.id], maxRounds: 1, autoQueue: true, endsAt: new Date(Date.now() + 3600000).toISOString() });
+    c.videoQaTickQueue();
+    await log.flush();
+    const exported = await log.export(24);
+    const queued = exported.events.find((row) => row.feature === "video_qa_queue_created");
+    assert.equal(queued.planId, plan.id);
+    assert.equal(queued.runId, store.data.videoQaRuns[0].id);
+    assert.equal(queued.jobId, queued.runId);
+    const serialized = JSON.stringify(exported);
+    for (const secret of ["example-page", "private label", "https://", "screen payload"]) assert(!serialized.includes(secret));
+  } finally { await log.close(); await setup.close(); fs.rmSync(root, { recursive: true, force: true }); }
 });

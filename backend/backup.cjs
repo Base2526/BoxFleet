@@ -163,7 +163,9 @@ const backup = z.object({
   videoQaPlans: z.array(row.extend({ name: z.string().min(1).max(100), mode: z.enum(["distribute", "compare"]),
     videoIds: z.array(key).min(1).max(2000), deviceIds: z.array(key).min(1).max(200),
     maxRounds: z.number().int().min(1).max(20), startsAt: str, roundIntervalMinutes: z.number().int().min(0).max(10080),
-    endsAt: str, createdAt: str })).max(100).default([]),
+    endsAt: str, autoQueue: z.boolean().optional(), autoActorId: str.optional(), autoQueuedAt: str.optional(),
+    autoRunId: key.optional(), autoQueueStoppedReason: z.enum(["timeout", "owner_unavailable"]).optional(),
+    createdAt: str })).max(100).default([]),
   videoQaRuns: z.array(row.extend({ planId: key, actorId: str, state: str, startedAt: str,
     startsAt: str, roundIntervalMinutes: z.number().int().min(0).max(10080), endsAt: str,
     finishedAt: str.optional(), paused: z.boolean().optional(), items: z.array(z.object({

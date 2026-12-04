@@ -99,6 +99,7 @@ function planInput(input, data) {
   if (!input || typeof input !== "object" || !["distribute", "compare"].includes(input.mode)) throw Error("โหมดแผนตรวจไม่ถูกต้อง");
   const videoIds = input.videoIds, deviceIds = input.deviceIds, maxRounds = Number(input.maxRounds), endsAt = input.endsAt;
   const startsAt = input.startsAt || new Date().toISOString(), roundIntervalMinutes = Number(input.roundIntervalMinutes ?? 0);
+  if (input.autoQueue !== undefined && typeof input.autoQueue !== "boolean") throw Error("การสร้างคิวอัตโนมัติไม่ถูกต้อง");
   if (!Array.isArray(videoIds) || !videoIds.length || videoIds.length > 2000 || new Set(videoIds).size !== videoIds.length ||
       !videoIds.every((key) => data.videoQaVideos.some((v) => v.id === key && v.active && data.videoQaSources.some((s) => s.id === v.sourceId && s.active))) ||
       !Array.isArray(deviceIds) || !deviceIds.length || deviceIds.length > 200 || new Set(deviceIds).size !== deviceIds.length ||
@@ -113,7 +114,8 @@ function planInput(input, data) {
   const count = videoIds.length * maxRounds * (input.mode === "compare" ? deviceIds.length : 1);
   if (count > MAX_TASKS) throw Error("แผนตรวจเกิน 2,000 รายการ");
   return { name: label(input.name), mode: input.mode, videoIds: [...videoIds], deviceIds: [...deviceIds], maxRounds,
-    startsAt: new Date(startsAt).toISOString(), roundIntervalMinutes, endsAt: new Date(endsAt).toISOString() };
+    startsAt: new Date(startsAt).toISOString(), roundIntervalMinutes, endsAt: new Date(endsAt).toISOString(),
+    autoQueue: input.autoQueue === true };
 }
 function assignments(plan) {
   const items = []; let index = 0;
