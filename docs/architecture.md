@@ -1,4 +1,16 @@
-# โครงสร้าง BoxFleet 0.3.6
+# โครงสร้าง BoxFleet 0.3.8
+
+## แผนตรวจวิดีโอแบบมีผู้ใช้ยืนยันในซอร์สปัจจุบัน
+
+หน้า `src/VideoQaPage.tsx` ใช้ preload/IPC แบบ allowlist ผ่าน `electron/main.cjs` ไปยัง `backend/video-qa-service.cjs` ซึ่งใช้ทะเบียนและตัวตรวจรูปแบบใน `backend/video-qa.cjs` ข้อมูล `videoQaSources`, `videoQaVideos`, `videoQaViewers`, `videoQaPlans` และ `videoQaRuns` อยู่ใน `JsonStore`/ไฟล์สำรองเดิม การนำเข้า CSV/TSV จะตรวจทั้งชุดและบันทึกด้วยไฟล์ชั่วคราว/rename ของ store; หากเขียนไม่ได้ ค่าในหน่วยความจำไม่เปลี่ยน ข้อมูลเก่าที่ไม่มีฟิลด์เหล่านี้ใช้รายการว่างโดยไม่เปลี่ยน schema version ของไฟล์เดิม
+
+แผนมีสองโหมด: `distribute` แบ่งวิดีโอให้เครื่อง และ `compare` ให้ทุกเครื่องตรวจรายการเดียวกัน จำกัด 20 รอบ, กำหนดเวลาเริ่ม/ระยะห่างรอบ/เวลาสิ้นสุดภายใน 90 วัน, 2,000 รายการต่อแผน และเก็บผลไม่เกิน 10 รอบใน snapshot/store โดยตัดเฉพาะรอบเก่าที่จบแล้วพร้อมเพิ่มตัวนับ `videoQaRunsPruned` งานแต่ละรายการผูก device identity, connection, transport, actor, reservation generation และ STF session เมื่อเริ่ม; ค่า binding ภายในไม่ถูกส่งไป renderer และถูกตัดจากไฟล์สำรอง การเปิดรายละเอียดเครื่องและคำสั่งจริงยังผ่าน Coordinator เดิม งานนี้ไม่ได้เปิด URL หรือแตะหน้าจอให้อัตโนมัติและไม่ใช้ Agent protocol ใหม่ `backend/video-qa-adapters.cjs` ประกาศ capability อัตโนมัติของ Facebook, Instagram, TikTok และ Shopee เป็น `false` ทุกตัวจนกว่าจะมีหลักฐานตรวจรับจริง
+
+ผล `completed` หมายถึงผู้ใช้กดยืนยันว่าเห็นวิดีโอปกติจบ; `monitored` คือผู้ใช้ยืนยัน Live หลังครบระยะเวลาขั้นต่ำ ทั้งคู่เป็นหลักฐานจากผู้ใช้ ไม่ใช่หลักฐานจากตัวเล่นหรือยอดแพลตฟอร์ม `failed` คือผู้ใช้พบปัญหาและระบุ reason code; `unknown` คือไม่พอจะตัดสินหรือ binding เปลี่ยน `videoQaObserve` เก็บ hash ภาพในหน่วยความจำเพื่อเปรียบเทียบตัวอย่างอย่างน้อย 2 วินาทีห่างกัน บันทึกเพียงจำนวนตัวอย่าง/จำนวนภาพที่เปลี่ยน ไม่เก็บภาพหรือ hash ใน journal/log ภาพเปลี่ยนไม่ยืนยันว่าเป็นวิดีโอเป้าหมายหรือเล่นจบ
+
+`videoQaRuns` เป็น journal สำหรับผลรายรายการ ส่วน audit คำสั่งเดิมยังเป็นหลักฐานการส่ง input ของ BoxFleet; diagnostic log แบบ JSON Lines รับ `VIDEO_QA_EVENT` ที่มีชื่อฟีเจอร์จาก allowlist, `runId`/`jobId` (ค่าเดียวกันสำหรับรอบตรวจ), `correlationId` รายรายการ และรหัสเครื่องที่ถูกแทนค่าเมื่อส่งออก การขอตัวอย่างภาพจาก Agent รุ่นปัจจุบันส่ง `correlationId` เดียวกันและ Agent บันทึก `AGENT_FEATURE` โดยไม่เก็บภาพ; Agent รุ่นเก่าจะเพิกเฉยต่อฟิลด์เพิ่ม ไม่บันทึก URL, ชื่อเพจ, ตัวตนผู้ดู, ข้อความบนภาพ หรือ payload รายงาน JSON ที่ผู้ดูแลเลือกส่งออกเป็นคนละไฟล์กับ log วินิจฉัย และมีชื่อภายใน/รหัสอุปกรณ์ จึงต้องจัดการตามสิทธิ์ข้อมูลขององค์กร
+
+จอสดเดิมใช้ ADB `screenrecord`/FFmpeg และ scrcpy สำหรับ MP4 บน Android local; `uiautomator dump` ใช้กับคำสั่งค้นองค์ประกอบเดิม งานใหม่นี้ยังไม่ติดตั้ง Appium UiAutomator2, MobileRun หรือ MobileAgent เพราะไม่มีตัวตรวจเป้าหมายและจุดจบที่ผ่านการตรวจบนแอปจริง การนำ AI มาใช้ภายหลังต้องเสนอ action จากภาพ/UI ล่าสุด แล้วให้ Coordinator ตรวจเครื่อง สิทธิ์ และ session ก่อนส่ง; ไม่เปิด ADB หรือ shell ให้ renderer/AI
 
 ## เส้นทางฟีเจอร์ปัจจุบัน
 

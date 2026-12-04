@@ -13,6 +13,12 @@ function defaults() {
     macros: [],
     commands: [],
     schedules: [],
+    videoQaSources: [],
+    videoQaVideos: [],
+    videoQaViewers: [],
+    videoQaPlans: [],
+    videoQaRuns: [],
+    videoQaRunsPruned: 0,
     hosts: [],
     jobs: [],
     settings: {
@@ -26,6 +32,22 @@ function defaults() {
 }
 
 function recoverRegistryAndJobs(data) {
+  for (const key of ["videoQaSources", "videoQaVideos", "videoQaViewers", "videoQaPlans", "videoQaRuns"]) data[key] ||= [];
+  data.videoQaRunsPruned ||= 0;
+  for (const run of data.videoQaRuns)
+    if (run.state === "running") {
+      for (const item of run.items)
+        if (["opening", "target_verified", "playing"].includes(item.state)) {
+          item.state = "unknown";
+          item.reasonCode = "process";
+          item.finishedAt = new Date().toISOString();
+          delete item.binding;
+        }
+      if (run.items.every((item) => ["completed", "monitored", "failed", "unknown", "skipped", "cancelled"].includes(item.state))) {
+        run.state = "completed-with-errors";
+        run.finishedAt = new Date().toISOString();
+      }
+    }
   data.audit ||= [];
   data.identities ||= [];
   data.deviceEvents ||= [];
@@ -93,11 +115,13 @@ class JsonStore {
     const copy = structuredClone(this.data);
     delete copy.stfCleanup;
     copy.hosts = copy.hosts.map(({ token, ...host }) => host);
+    for (const run of copy.videoQaRuns || [])
+      for (const item of run.items || []) delete item.binding;
     return copy;
   }
   import(data) {
     const copy = require("./backup.cjs").validateBackup(data);
-    if (this.data.jobs.some((job) => job.state === "running"))
+    if (this.data.jobs.some((job) => job.state === "running") || (this.data.videoQaRuns || []).some((run) => run.state === "running"))
       throw Error("รอให้งานที่กำลังทำเสร็จก่อนนำเข้า");
     const next = {
       ...defaults(),
@@ -106,6 +130,16 @@ class JsonStore {
     };
     recoverRegistryAndJobs(next);
     for (const schedule of next.schedules) schedule.enabled = false;
+    for (const run of next.videoQaRuns) if (run.state === "running") {
+      run.state = "interrupted";
+      run.finishedAt = new Date().toISOString();
+      for (const item of run.items) if (!["completed", "monitored", "failed", "unknown", "skipped", "cancelled"].includes(item.state)) {
+        item.state = "unknown";
+        item.reasonCode = "process";
+        item.finishedAt = run.finishedAt;
+        delete item.binding;
+      }
+    }
     if (fs.existsSync(this.file))
       fs.copyFileSync(this.file, this.file + ".previous");
     this.save(next);

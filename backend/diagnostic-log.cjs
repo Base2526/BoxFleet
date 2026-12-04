@@ -33,14 +33,15 @@ const codes = Object.freeze({
   SCHEDULE_STARTED: ["info", "coordinator"], SCHEDULE_SKIPPED: ["warn", "coordinator"],
   SCHEDULE_DISABLED: ["warn", "coordinator"], SCHEDULE_RUN_FAILED: ["error", "coordinator"],
   SCHEDULE_FINISHED: ["info", "coordinator"],
+  VIDEO_QA_EVENT: ["info", "coordinator"],
   AGENT_ACTION: ["info", "agent"], AGENT_STARTED: ["info", "agent"], AGENT_STOPPED: ["info", "agent"],
   AGENT_FEATURE: ["info", "agent"],
   OPERATOR_FEATURE: ["info", "operator"], PREVIOUS_RUN_INCOMPLETE: ["warn", "main"],
   AGENT_PREVIOUS_RUN_INCOMPLETE: ["warn", "agent"],
 });
 const outcomes = new Set(["started", "stopped", "succeeded", "failed", "denied", "queued", "sending", "cancelled", "unknown", "online", "offline", "changed", "interrupted", "skipped"]);
-const reasons = new Set(["validation", "permission", "session", "connection", "timeout", "provider", "storage", "process", "renderer", "unknown", "overlap", "macro_changed", "owner_unavailable", "user_cancelled"]);
-const features = new Set(["reservation", "release", "wireless_pair", "wireless_connect", "stf_login", "live_open", "live_stop", "recording_start", "recording_stop", "video_open", "video_finish", "video_cancel", "backup_export", "backup_import", "backup_restore", "adb_key", "detached_open", "detached_float", "desktop_clipboard_paste", "schedule_set", "schedule_delete", "operator_preview", "operator_batch", "operator_macro", "operator_reserve", "agent_action"]);
+const reasons = new Set(["validation", "permission", "session", "connection", "timeout", "provider", "storage", "process", "renderer", "unknown", "overlap", "macro_changed", "owner_unavailable", "user_cancelled", "login_required", "wrong_target", "frame_stale", "ad_interruption", "video_missing", "ui_changed"]);
+const features = new Set(["reservation", "release", "wireless_pair", "wireless_connect", "stf_login", "live_open", "live_stop", "recording_start", "recording_stop", "video_open", "video_finish", "video_cancel", "backup_export", "backup_import", "backup_restore", "adb_key", "detached_open", "detached_float", "desktop_clipboard_paste", "schedule_set", "schedule_delete", "operator_preview", "operator_batch", "operator_macro", "operator_reserve", "agent_action", "video_qa_import", "video_qa_plan_started", "video_qa_run_pruned", "video_qa_item_opening", "video_qa_target_verified", "video_qa_playback_started", "video_qa_playback_completed", "video_qa_live_monitored", "video_qa_item_failed", "video_qa_playback_unknown", "video_qa_plan_paused", "video_qa_plan_resumed", "video_qa_plan_cancelled", "video_qa_frame_sampled", "video_qa_progress_observed"]);
 const stages = new Set(["authorization", "selection", "validation", "session", "dispatch", "storage", "refresh", "completed"]);
 const settings = new Set(["language", "theme", "thumbnailInterval", "maxConcurrent", "hostConcurrent", "delayMs", "timeoutMs", "fps", "width", "mbps", "sort", "statusOnly", "captureFailures", "keys", "snippets", "layout", "downloadDir", "profiles"]);
 const actionTypes = new Set(["home", "back", "recent", "power", "volume-up", "volume-down", "tap", "long-press", "swipe", "text", "launch", "app-list", "app-foreground", "app-stop", "app-clear", "app-uninstall", "app-export", "app-export-bundle", "clipboard-copy", "clipboard-paste", "notifications-open", "notifications-close", "install", "push", "helper-status", "helper-remove", "element", "macro", "slot-files"]);

@@ -82,6 +82,19 @@ test("loopback agent rejects bad token and serves remote devices, actions and im
       await coordinator.media({ op: "stop", handle: session.handle });
       const liveCorrelation = diagnosticEvents.find((entry) => entry.code === "FEATURE_RESULT" &&
         entry.data.feature === "live_open").data.correlationId;
+      const source = coordinator.videoQaSaveSource({ platform: "facebook", kind: "page", label: "FB-PAGE-A",
+        url: "https://facebook.com/example-page" });
+      const video = coordinator.videoQaSaveVideo({ sourceId: source.id, kind: "video", label: "VID-001",
+        url: "https://facebook.com/example-page/videos/1", order: 1 });
+      coordinator.videoQaSaveViewer({ deviceId: remote[0].id, platform: "facebook", label: "VIEWER-A" });
+      const plan = coordinator.videoQaSavePlan({ name: "agent fixture", mode: "distribute", videoIds: [video.id],
+        deviceIds: [remote[0].id], maxRounds: 1, endsAt: new Date(Date.now() + 60000).toISOString() });
+      const { id: qaRunId } = coordinator.videoQaStart(plan.id);
+      const qaItemId = coordinator.store.data.videoQaRuns[0].items[0].id;
+      coordinator.videoQaBegin({ runId: qaRunId, itemId: qaItemId });
+      coordinator.videoQaRecord({ runId: qaRunId, itemId: qaItemId, state: "target_verified" });
+      await coordinator.videoQaObserve({ runId: qaRunId, itemId: qaItemId });
+      const qaCorrelation = coordinator.store.data.videoQaRuns[0].items[0].correlationId;
       const pairingCorrelation = "00000000-0000-4000-8000-000000000123";
       const pairingResponse = await fetch(`${url}/v1/wireless`, { method: "POST",
         headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
@@ -95,6 +108,8 @@ test("loopback agent rejects bad token and serves remote devices, actions and im
       const evidence = await evidenceResponse.json();
       assert(evidence.events.some((row) => row.code === "AGENT_ACTION" && row.correlationId === correlationId));
       assert(evidence.events.some((row) => row.code === "AGENT_FEATURE" && row.correlationId === liveCorrelation && row.feature === "live_open"));
+      assert(evidence.events.some((row) => row.code === "AGENT_FEATURE" && row.correlationId === qaCorrelation && row.feature === "video_qa_frame_sampled"));
+      assert(diagnosticEvents.some((entry) => entry.code === "VIDEO_QA_EVENT" && entry.data.correlationId === qaCorrelation && entry.data.runId === qaRunId));
       assert(evidence.events.some((row) => row.code === "AGENT_FEATURE" && row.correlationId === pairingCorrelation &&
         row.feature === "wireless_pair" && row.outcome === "failed" && row.stage === "validation"));
       assert(!JSON.stringify(evidence).includes(token));

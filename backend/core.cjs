@@ -325,6 +325,7 @@ class Coordinator extends EventEmitter {
     this.jobPauses = new Map();
     this.slotPlans = new Map();
     this.recordingBindings = new Map();
+    this.videoQaFrameHashes = new Map();
     this.adbRestarting = false;
     this.exportInFlight = false;
     this.runningSchedules = new Set();
@@ -359,6 +360,7 @@ class Coordinator extends EventEmitter {
     clearInterval(this.scheduleTimer);
     this.agent.close();
     this.recordingBindings.clear();
+    this.videoQaFrameHashes.clear();
     this.slotPlans.clear();
     this.resetStf();
   }
@@ -388,6 +390,7 @@ class Coordinator extends EventEmitter {
     return this.refresh();
   }
   async endActor(actor) {
+    this.videoQaEndActor(actor);
     const releases = [];
     for (const [key, binding] of this.recordingBindings)
       if (binding.actorId === actor) {
@@ -590,6 +593,7 @@ class Coordinator extends EventEmitter {
     this.emit("update");
   }
   snapshot() {
+    this.videoQaReap();
     const latest = new Map(
       (this.store.data.audit || []).map((e) => [e.deviceId, e]),
     );
@@ -606,6 +610,14 @@ class Coordinator extends EventEmitter {
       macros: this.store.data.macros,
       commands: this.store.data.commands || [],
       schedules: this.store.data.schedules,
+      videoQaSources: this.store.data.videoQaSources,
+      videoQaVideos: this.store.data.videoQaVideos,
+      videoQaViewers: this.store.data.videoQaViewers,
+      videoQaPlans: this.store.data.videoQaPlans,
+      videoQaRuns: this.store.data.videoQaRuns.slice(-20).reverse().map((run) => ({ ...run,
+        items: run.items.map(({ binding, ...item }) => item) })),
+      videoQaRunsPruned: this.store.data.videoQaRunsPruned,
+      videoQaCapabilities: require("./video-qa-adapters.cjs").adapters,
       jobs: this.store.data.jobs.slice(-50).reverse(),
       audit: (this.store.data.audit || []).slice(-100).reverse(),
       events: this.store.data.deviceEvents.slice(-100).reverse(),
@@ -1570,6 +1582,7 @@ class Coordinator extends EventEmitter {
       await this.requestHost(host, "POST", "/v1/screenshot", {
         serial: item.serial,
         connectionId: item.connectionId,
+        ...(expected?.videoQa ? { videoQa: true, correlationId: expected.correlationId } : {}),
       })
     ).image;
   }
@@ -1791,6 +1804,7 @@ class Coordinator extends EventEmitter {
       throw Error("แผนไฟล์รายเครื่องไม่ถูกต้อง");
     const enqueuedAt = performance.now();
     const unique = [...new Set(deviceIds)];
+    this.videoQaAssertNoActive(unique);
 
     const limit = Math.min(
       Math.max(
@@ -2227,6 +2241,7 @@ class Coordinator extends EventEmitter {
     )
       throw new Error("Select devices");
     validateVariables(variables, deviceIds);
+    this.videoQaAssertNoActive(deviceIds);
     const steps = structuredClone(macro.steps);
     if (macro.kind === "script")
       for (const step of steps) if (step.type !== "wait") step.timeoutMs = 15000;
@@ -2665,4 +2680,5 @@ class Coordinator extends EventEmitter {
   }
 }
 
+Object.assign(Coordinator.prototype, require("./video-qa-service.cjs"));
 module.exports = { DeviceAgent, Coordinator, deviceId, validActionTypes };

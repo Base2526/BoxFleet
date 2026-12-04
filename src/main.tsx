@@ -13,6 +13,7 @@ import {
 import { Live } from "./Live";
 import { Preferences, type PreferenceSection } from "./Preferences";
 import { HostsPage } from "./HostsPage";
+import { VideoQaPage } from "./VideoQaPage";
 import { parseDeviceData } from "./device-data";
 import { shouldStopMacroRecording } from "./macro-shortcut";
 
@@ -24,6 +25,7 @@ type Page =
   | "jobs"
   | "events"
   | "automation"
+  | "videoQa"
   | "hosts"
   | "settings";
 const pages: { id: Page; label: string; icon: string }[] = [
@@ -32,6 +34,7 @@ const pages: { id: Page; label: string; icon: string }[] = [
   { id: "jobs", label: "งานและผลลัพธ์", icon: "◷" },
   { id: "events", label: "เหตุการณ์", icon: "◉" },
   { id: "automation", label: "อัตโนมัติ", icon: "⚡" },
+  { id: "videoQa", label: "ตรวจวิดีโอ", icon: "▣" },
   { id: "hosts", label: "โฮสต์", icon: "⌘" },
   { id: "settings", label: "ตั้งค่า", icon: "⚙" },
 ];
@@ -2454,6 +2457,7 @@ function App({ onReset }: { onReset: () => void }) {
             </section>
           </div>
         )}
+        {page === "videoQa" && snapshot && <VideoQaPage snapshot={snapshot} role={sessionRole || "admin"} perform={perform} focusDevice={setFocusId} />}
         {page === "hosts" && <HostsPage snapshot={snapshot} perform={perform} />}
         {page === "settings" && snapshot?.settings.sharedMode && (
           <button

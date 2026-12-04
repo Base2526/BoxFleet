@@ -177,9 +177,14 @@ const handler = async (request, response) => {
     }
     if (request.method === "POST" && request.url === "/v1/screenshot") {
       const input = await body(request);
-      return json(response, 200, {
-        image: await agent.screenshot(input.serial, input.connectionId),
-      });
+      if (input.videoQa === true && typeof input.correlationId === "string" &&
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.correlationId)) {
+        feature = "video_qa_frame_sampled";
+        correlationId = input.correlationId;
+      }
+      const image = await agent.screenshot(input.serial, input.connectionId);
+      logFeature("succeeded");
+      return json(response, 200, { image });
     }
     return json(response, 404, { error: "Not found" });
   } catch (error) {

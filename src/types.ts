@@ -117,6 +117,21 @@ export type Schedule = {
   enabled: boolean;
   nextRunAt: string;
 };
+export type VideoQaSource = { id: string; platform: "facebook" | "instagram" | "tiktok" | "shopee";
+  kind: "page" | "account" | "shop"; label: string; url: string; active: boolean; createdAt: string };
+export type VideoQaVideo = { id: string; sourceId: string; kind: "video" | "reel" | "live";
+  label: string; url: string; order: number; expectedSeconds: number | null; active: boolean; createdAt: string };
+export type VideoQaViewer = { id: string; deviceId: string; platform: VideoQaSource["platform"];
+  label: string; active: boolean; createdAt: string };
+export type VideoQaPlan = { id: string; name: string; mode: "distribute" | "compare"; videoIds: string[];
+  deviceIds: string[]; maxRounds: number; startsAt: string; roundIntervalMinutes: number; endsAt: string; createdAt: string };
+export type VideoQaItem = { id: string; videoId: string; deviceId: string; round: number; state: string;
+  startedAt?: string; updatedAt?: string; finishedAt?: string; evidence?: string; reasonCode?: string; correlationId?: string;
+  lastFrameAt?: string; frameSamples?: number; frameChanges?: number; platform?: VideoQaSource["platform"];
+  sourceId?: string; sourceLabel?: string; videoLabel?: string; viewerLabel?: string | null;
+  deviceModel?: string | null; contentFingerprint?: string };
+export type VideoQaRun = { id: string; planId: string; state: string; paused?: boolean; startedAt: string;
+  finishedAt?: string; startsAt: string; roundIntervalMinutes: number; endsAt: string; items: VideoQaItem[] };
 export type Host = {
   kind?: "stf" | "agent";
   logStatus?: { writable: boolean; writeFailures: number; queueDropped: number;
@@ -160,6 +175,15 @@ export type Settings = {
   downloadDir: string;
 };
 export type Snapshot = {
+  videoQaSources: VideoQaSource[];
+  videoQaVideos: VideoQaVideo[];
+  videoQaViewers: VideoQaViewer[];
+  videoQaPlans: VideoQaPlan[];
+  videoQaRuns: VideoQaRun[];
+  videoQaRunsPruned: number;
+  videoQaCapabilities: Record<VideoQaSource["platform"], { automaticOpen: boolean;
+    automaticTargetVerification: boolean; automaticPlaybackVerification: boolean; automaticCompletion: boolean;
+    operatorObservation: boolean; frameChangeSample: boolean; reason: string }>;
   audit?: {
     actor: string;
     correlationId: string;
@@ -322,6 +346,22 @@ declare global {
         enabled: boolean;
       }): Promise<unknown>;
       deleteSchedule(id: string): Promise<void>;
+      videoQaSaveSource(input: Partial<VideoQaSource>): Promise<VideoQaSource>;
+      videoQaSaveVideo(input: Partial<VideoQaVideo>): Promise<VideoQaVideo>;
+      videoQaSaveViewer(input: Partial<VideoQaViewer>): Promise<VideoQaViewer>;
+      videoQaImportPreview(text: string): Promise<{ valid: boolean; addedSources: number; addedVideos: number;
+        rows: { line: number; valid: boolean; source?: string; video?: string; reason?: string }[] }>;
+      videoQaImport(text: string): Promise<{ addedSources: number; addedVideos: number }>;
+      videoQaSavePlan(input: Partial<VideoQaPlan>): Promise<VideoQaPlan>;
+      videoQaPreview(id: string): Promise<(VideoQaItem & { sourceLabel?: string; videoLabel?: string;
+        platform?: string; viewerLabel?: string; dueAt: string; ready: boolean; reason: string })[]>;
+      videoQaStart(id: string): Promise<{ id: string }>;
+      videoQaBegin(input: { runId: string; itemId: string }): Promise<VideoQaItem>;
+      videoQaRecord(input: { runId: string; itemId: string; state: string; reasonCode?: string }): Promise<VideoQaItem>;
+      videoQaObserve(input: { runId: string; itemId: string }): Promise<{ sampledAt: string; changed: boolean | null;
+        samples: number; changes: number }>;
+      videoQaControl(input: { runId: string; action: "pause" | "resume" | "cancel" }): Promise<VideoQaRun>;
+      videoQaExport(id: string): Promise<boolean>;
       addHost(input: {
         kind?: "stf" | "agent";
         name: string;

@@ -70,6 +70,7 @@ const viewerOps = new Set([
   "screenshot",
   "save-screenshot",
   "preview",
+  "video-qa-preview",
   "media",
 ]);
 const operatorOps = new Set([
@@ -96,6 +97,8 @@ const operatorOps = new Set([
   "open-detached",
   "paste-desktop-clipboard",
   "probe-60",
+  "video-qa-save-source", "video-qa-save-video", "video-qa-save-viewer", "video-qa-import-preview", "video-qa-import",
+  "video-qa-start", "video-qa-begin", "video-qa-record", "video-qa-observe", "video-qa-control",
 ]);
 function authorized() {
   return !coordinator.accounts || desktopSession?.expires > Date.now();
@@ -285,6 +288,26 @@ app.whenReady().then(() => {
     coordinator.emit("update");
   });
   bind("preview", (input) => coordinator.preview(input));
+  bind("video-qa-save-source", (input) => coordinator.videoQaSaveSource(input));
+  bind("video-qa-save-video", (input) => coordinator.videoQaSaveVideo(input));
+  bind("video-qa-save-viewer", (input) => coordinator.videoQaSaveViewer(input));
+  bind("video-qa-import-preview", (text) => coordinator.videoQaImportPreview(text));
+  bind("video-qa-import", (text) => coordinator.videoQaImport(text));
+  bind("video-qa-save-plan", (input) => coordinator.videoQaSavePlan(input));
+  bind("video-qa-preview", (id) => coordinator.videoQaPreview(id));
+  bind("video-qa-start", (id) => coordinator.videoQaStart(id));
+  bind("video-qa-begin", (input) => coordinator.videoQaBegin(input));
+  bind("video-qa-record", (input) => coordinator.videoQaRecord(input));
+  bind("video-qa-observe", (input) => coordinator.videoQaObserve(input));
+  bind("video-qa-control", (input) => coordinator.videoQaControl(input));
+  bind("video-qa-export", async (id) => {
+    const report = coordinator.videoQaReport(id);
+    const result = await dialog.showSaveDialog(window, { defaultPath: "boxfleet-video-qa-report.json",
+      filters: [{ name: "JSON", extensions: ["json"] }] });
+    if (result.canceled || !result.filePath) return false;
+    await fs.promises.writeFile(result.filePath, JSON.stringify(report, null, 2), { flag: "wx" });
+    return true;
+  });
   closeVideos = require("./recordings.cjs").registerRecordings(
     bind,
     dialog,
@@ -399,6 +422,7 @@ app.whenReady().then(() => {
     if (!fs.existsSync(file)) throw Error("ยังไม่มีสำเนาก่อนนำเข้า");
     advance("storage");
     store.import(JSON.parse(fs.readFileSync(file, "utf8")));
+    coordinator.videoQaFrameHashes.clear();
     coordinator.resetStf();
     coordinator.remoteTokens.clear();
     coordinator.remoteDevices.clear();
@@ -590,6 +614,7 @@ app.whenReady().then(() => {
     if (result.canceled) return false;
     advance("validation");
     store.import(JSON.parse(fs.readFileSync(result.filePaths[0], "utf8")));
+    coordinator.videoQaFrameHashes.clear();
     coordinator.resetStf();
     coordinator.remoteTokens.clear();
     coordinator.remoteDevices.clear();
